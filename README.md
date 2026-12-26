@@ -1,14 +1,4 @@
----
-title: Telecom 5G Anomaly & CX Multi-Agent Architecture
-emoji: 📡
-colorFrom: blue
-colorTo: indigo
-sdk: docker
-app_port: 7860
-pinned: false
----
-
-> **Recruiter / Interviewer Quick Start:** Once the chat UI loads below, type **`Hi`** (or paste any of the 5 test prompts listed below) and click the **Events / Trace** tab on the right to inspect live multi-agent delegation and `FastMCP` tool execution!
+> **Quick Start:** Once the chat UI loads, type **`Hi`** (or paste any of the 5 test prompts listed below) and click the **Events / Trace** tab on the right to inspect live multi-agent delegation and `FastMCP` tool execution!
 
 # Telecom 5G Anomaly & Customer Experience Multi-Agent Architecture
 ### Spec-Driven Reference Implementation (Google ADK + FastMCP + FastAPI + Prometheus) Mapped to Google Cloud GECX

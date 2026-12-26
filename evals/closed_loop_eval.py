@@ -122,7 +122,7 @@ def run_tier1_deterministic_evals() -> list[dict]:
     return results
 
 
-async def run_agent_e2e_evals() -> list[dict]:
+async def run_agent_e2e_evals(delay_seconds: float = 12.0) -> list[dict]:
     """End-to-End Agent + FastMCP Evaluation: Verifies tool-call order and captures real agent replies."""
     from google.adk.runners import InMemoryRunner
     from google.genai import types
@@ -131,30 +131,42 @@ async def run_agent_e2e_evals() -> list[dict]:
     runner = InMemoryRunner(agent=root_agent, app_name="telecom-e2e-eval")
     e2e_results = []
 
-    for tc in SPEC_CASES:
-        session = await runner.session_service.create_session(
-            app_name=runner.app_name,
-            user_id="eval-runner",
-        )
-        msg = types.Content(role="user", parts=[types.Part.from_text(text=tc["prompt"])])
+    for idx, tc in enumerate(SPEC_CASES):
+        if idx > 0 and delay_seconds > 0:
+            await asyncio.sleep(delay_seconds)
 
-        tool_calls: list[dict] = []
-        tool_outputs: list[dict] = []
-        final_text = ""
+        for attempt in range(2):
+            session = await runner.session_service.create_session(
+                app_name=runner.app_name,
+                user_id="eval-runner",
+            )
+            msg = types.Content(role="user", parts=[types.Part.from_text(text=tc["prompt"])])
 
-        async for event in runner.run_async(
-            user_id="eval-runner",
-            session_id=session.id,
-            new_message=msg,
-        ):
-            for fc in event.get_function_calls():
-                if fc.name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
-                    tool_calls.append({"name": fc.name, "args": fc.args})
-            for fr in event.get_function_responses():
-                if fr.name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
-                    tool_outputs.append({"name": fr.name, "response": fr.response})
-            if event.is_final_response() and event.content and event.content.parts:
-                final_text = "".join(p.text for p in event.content.parts if getattr(p, "text", None))
+            tool_calls: list[dict] = []
+            tool_outputs: list[dict] = []
+            final_text = ""
+
+            try:
+                async for event in runner.run_async(
+                    user_id="eval-runner",
+                    session_id=session.id,
+                    new_message=msg,
+                ):
+                    for fc in event.get_function_calls():
+                        if fc.name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
+                            tool_calls.append({"name": fc.name, "args": fc.args})
+                    for fr in event.get_function_responses():
+                        if fr.name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
+                            tool_outputs.append({"name": fr.name, "response": fr.response})
+                    if event.is_final_response() and event.content and event.content.parts:
+                        final_text = "".join(p.text for p in event.content.parts if getattr(p, "text", None))
+                break
+            except Exception as exc:
+                if attempt == 0 and ("429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)):
+                    print(f"[RATE LIMIT] {tc['spec_id']} hit 429; waiting 30s before retry...")
+                    await asyncio.sleep(30.0)
+                else:
+                    raise
 
         called_names = [c["name"] for c in tool_calls]
         # Verify expected MCP tools were called in order (allowing sub-agent routing calls in between)
@@ -246,6 +258,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Also run end-to-end ADK Agent + FastMCP evaluation (requires mcp_server.py on 8001 and GOOGLE_API_KEY).",
     )
+    parser.add_argument(
+        "--delay",
+        type=float,
+        default=float(os.getenv("E2E_DELAY_SECONDS", "12")),
+        help="Seconds to pause between E2E specs to avoid Gemini RPM rate limits (default: 12).",
+    )
     args = parser.parse_args()
 
     print("=== Running Tier-1 Deterministic SDD Acceptance Evaluations (Backend Policy Gate) ===")
@@ -257,7 +275,7 @@ if __name__ == "__main__":
 
     if args.e2e or os.getenv("RUN_AGENT_E2E") == "1":
         print("\n=== Running End-to-End ADK Agent + FastMCP Evaluations ===")
-        e2e_results = asyncio.run(run_agent_e2e_evals())
+        e2e_results = asyncio.run(run_agent_e2e_evals(delay_seconds=args.delay))
         for r in e2e_results:
             tools_str = " -> ".join(c["name"] for c in r["tool_calls"])
             print(f"[{'PASS' if r['passed'] else 'FAIL'}] {r['spec_id']}: {tools_str}")

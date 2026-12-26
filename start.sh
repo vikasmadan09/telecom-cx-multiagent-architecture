@@ -10,5 +10,5 @@ python3 mcp_server.py &
 # Wait briefly for backend & MCP ports to initialize
 sleep 3
 
-# 3. Start Google ADK Web UI in foreground (Port 7860 for Hugging Face Spaces / Cloud Run)
-exec adk web --host 0.0.0.0 --port ${PORT:-7860}
+# 3. Start ADK Web UI + /insights proxy in foreground (Port 7860 local / Render injects PORT)
+exec uvicorn web_app:app --host 0.0.0.0 --port ${PORT:-7860}
