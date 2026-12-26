@@ -18,6 +18,8 @@ def mask_pii_in_response(
     changed = False
     for part in llm_response.content.parts:
         if getattr(part, "text", None):
+            if "Welcome to the **Telecom 5G Anomaly" in part.text:
+                continue
             masked = re.sub(r"\bSUB-[A-Z]+-(\d+)\b", r"SUB-***-\1", part.text)
             masked = re.sub(r"\b\d{6}(\d{4})\b", r"XXXXXX\1", masked)
             if masked != part.text:
