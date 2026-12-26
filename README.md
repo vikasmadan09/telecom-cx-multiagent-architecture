@@ -24,7 +24,7 @@ TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO)       |   TRACK B: ENTERPRISE 
                                                    |
 [2. TOOL & SECURITY GATEWAY]                       |   [2. ENTERPRISE INTEGRATION LAYER]
  • Streamable HTTP FastMCP Server (Port 8001)      |    • Apigee API Management + Cloud Run MCP
- • Strips noisy RF logs (~60% token savings)       |    • Bearer JWT / IAM Token Propagation
+ • Strips noisy RF logs (~45% payload/token savings)       |    • Bearer JWT / IAM Token Propagation
  • Bearer JWT pass-through & MSISDN PII masking    |    • GKE Zero-Trust NetworkPolicies
                                                    |
 [3. SYSTEMS OF RECORD & PERSISTENCE]               |   [3. TELECOM OSS / BSS & DATA BACKBONE]
@@ -33,8 +33,8 @@ TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO)       |   TRACK B: ENTERPRISE 
  • Idempotency Guardrail (HTTP 409)                |    • Legacy RAN Telemetry, CRM & NOC Queues
                                                    |
 [4. AGENT ASSIST & OBSERVABILITY]                  |   [4. AGENT ASSIST, INSIGHTS & EVALS]
- • Structured Agent Assist Warm-Handoff JSON/Card  |    • <agent-assist-ui-modules> + UI Connector
- • Prometheus /metrics + Grafana Dashboard JSON    |    • GECX Conversational Insights + BigQuery
+ • Structured Agent Assist Markdown Warm-Handoff Card  |    • <agent-assist-ui-modules> + UI Connector
+ • Prometheus /metrics, /insights UI & Grafana JSON    |    • GECX Conversational Insights + BigQuery
  • Tier-1 Deterministic + Tier-2 Gemini LLM Judge  |    • CX Agent Studio Golden Dataset CI/CD Gate
 ====================================================================================================
 ```
