@@ -102,6 +102,7 @@ class VisitorSessionIsolationMiddleware:
             scope = dict(scope)
             scope["headers"] = updated_headers
 
+            orig_receive = receive
             sent_body = False
 
             async def wrapped_receive():
@@ -109,7 +110,7 @@ class VisitorSessionIsolationMiddleware:
                 if not sent_body:
                     sent_body = True
                     return {"type": "http.request", "body": raw_body, "more_body": False}
-                return {"type": "http.disconnect"}
+                return await orig_receive()
 
             receive = wrapped_receive
 
