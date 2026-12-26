@@ -1,0 +1,159 @@
+import logging
+import os
+import re
+from typing import Literal, Optional
+
+import httpx
+from fastmcp import FastMCP
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+logger = logging.getLogger("telecom-fastmcp")
+
+BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("/")
+# Demo fallback JWT; in multi-tenant production, forward the per-request caller Bearer JWT.
+DEMO_USER_JWT = os.getenv("SUBSCRIBER_BEARER_TOKEN", "Bearer sub-jwt-verified-session")
+
+mcp = FastMCP(name="Telecom-OSS-BSS-MCP-Gateway")
+
+_http_client: Optional[httpx.AsyncClient] = None
+
+
+def _get_http_client() -> httpx.AsyncClient:
+    """Return a shared async HTTP client for connection pooling."""
+    global _http_client
+    if _http_client is None or _http_client.is_closed:
+        _http_client = httpx.AsyncClient(timeout=5.0)
+    return _http_client
+
+
+def _extract_error_detail(resp: httpx.Response) -> str:
+    """Safely extract FastAPI 'detail' message from an error response."""
+    try:
+        return str(resp.json().get("detail", resp.text))
+    except ValueError:
+        return resp.text or f"HTTP {resp.status_code}"
+
+
+def mask_pii(identifier: str) -> str:
+    """Mask subscriber IDs and 10-digit MSISDNs in telemetry logs."""
+    masked = re.sub(r"\b(SUB-[A-Z]+-)(\d+)\b", r"SUB-***-\2", identifier)
+    if masked != identifier:
+        return masked
+    if re.fullmatch(r"\d{10}", identifier):
+        return f"XXXXXX{identifier[-4:]}"
+    if len(identifier) <= 4:
+        return "****"
+    return f"{identifier[:4]}***{identifier[-3:]}"
+
+
+@mcp.tool()
+async def diagnose_tower_anomaly(sector_id: str) -> dict:
+    """Queries OSS telemetry for a metro sector, strips noisy RF logs, and evaluates 5G latency (<=50ms), uplink packet drop (<=2%), PRB load (<=90%), and TRAI 4-hr SNO status."""
+    clean_sector = sector_id.strip().upper()
+    logger.info("OSS Tool Invoked: diagnose_tower_anomaly(sector_id=%s)", clean_sector)
+
+    client = _get_http_client()
+    try:
+        resp = await client.get(f"{BACKEND_URL}/api/v1/oss/towers/{clean_sector}")
+        if resp.status_code == 404:
+            return {"status": "ERROR", "message": _extract_error_detail(resp)}
+        resp.raise_for_status()
+        raw_data = resp.json()
+    except httpx.HTTPStatusError as exc:
+        logger.error("OSS Backend HTTP error (%s): %s", exc.response.status_code, _extract_error_detail(exc.response))
+        return {"status": "ERROR", "message": _extract_error_detail(exc.response)}
+    except httpx.RequestError as exc:
+        logger.error("OSS Backend unreachable: %s", exc)
+        return {"status": "TELEMETRY_UNAVAILABLE", "fallback": "ESCALATE_NOC"}
+
+    # Payload Trimming (ADR-002): Strip raw_rf_diagnostics to save LLM context tokens
+    return {
+        "sector_id": raw_data["sector_id"],
+        "tower_id": raw_data["tower_id"],
+        "status": raw_data["status"],
+        "latency_ms": raw_data["latency_ms"],
+        "uplink_packet_drop_pct": raw_data["uplink_packet_drop_pct"],
+        "prb_utilization_pct": raw_data["prb_utilization_pct"],
+        "outage_hours": raw_data["outage_hours"],
+        "is_trai_sno": raw_data["is_trai_sno"],
+        "root_cause": raw_data["root_cause"],
+        "trai_benchmarks_breached": {
+            "latency_over_50ms": raw_data["latency_ms"] > 50.0,
+            "uplink_drop_over_2pct": raw_data["uplink_packet_drop_pct"] > 2.0,
+            "prb_load_over_90pct": raw_data["prb_utilization_pct"] > 90.0,
+        },
+    }
+
+
+@mcp.tool()
+async def evaluate_sla_rebate(
+    subscriber_id: str,
+    sector_id: str,
+    disputed_amount_inr: float = 0.0,
+) -> dict:
+    """Executes deterministic TRAI QoS 2024/2026 policy check for Prepaid validity extension or Postpaid next-bill proportional rent rebate (triggered >24h outage)."""
+    clean_sub = subscriber_id.strip().upper()
+    clean_sector = sector_id.strip().upper()
+    logger.info("BSS Tool Invoked: evaluate_sla_rebate(subscriber=%s, sector=%s)", mask_pii(clean_sub), clean_sector)
+
+    payload = {
+        "subscriber_id": clean_sub,
+        "sector_id": clean_sector,
+        "disputed_amount_inr": disputed_amount_inr,
+    }
+    headers = {"Authorization": DEMO_USER_JWT}
+
+    client = _get_http_client()
+    try:
+        resp = await client.post(f"{BACKEND_URL}/api/v1/bss/sla-rebate", json=payload, headers=headers)
+        if resp.status_code == 409:
+            return {
+                "decision_status": "DUPLICATE_CLAIM_BLOCKED",
+                "escalation_required": False,
+                "policy_reason": _extract_error_detail(resp),
+            }
+        if resp.status_code in (400, 404, 422):
+            return {"status": "ERROR", "message": _extract_error_detail(resp)}
+        resp.raise_for_status()
+        return resp.json()
+    except httpx.HTTPStatusError as exc:
+        logger.error("BSS Backend HTTP error (%s): %s", exc.response.status_code, _extract_error_detail(exc.response))
+        return {"decision_status": "BSS_ERROR", "escalation_required": True, "policy_reason": _extract_error_detail(exc.response)}
+    except httpx.RequestError as exc:
+        logger.error("BSS Backend unreachable: %s", exc)
+        return {"decision_status": "BSS_UNAVAILABLE", "escalation_required": True}
+
+
+@mcp.tool()
+async def create_noc_escalation_ticket(
+    sector_id: str,
+    tower_id: str,
+    severity: Literal["P1", "P2", "P3"],
+    summary: str,
+) -> dict:
+    """Opens a Tier-2 NOC engineering ticket (10-hr MTTR benchmark) when a Significant Network Outage (>4h) or hardware fault occurs."""
+    payload = {
+        "sector_id": sector_id.strip().upper(),
+        "tower_id": tower_id.strip().upper(),
+        "severity": severity.strip().upper(),
+        "summary": summary.strip(),
+    }
+    logger.info("NOC Tool Invoked: create_noc_escalation_ticket(sector=%s, severity=%s)", payload["sector_id"], payload["severity"])
+
+    client = _get_http_client()
+    try:
+        resp = await client.post(f"{BACKEND_URL}/api/v1/noc/tickets", json=payload)
+        if resp.status_code in (400, 422):
+            return {"status": "ERROR", "message": _extract_error_detail(resp)}
+        resp.raise_for_status()
+        return resp.json()
+    except httpx.HTTPStatusError as exc:
+        logger.error("NOC Backend HTTP error (%s): %s", exc.response.status_code, _extract_error_detail(exc.response))
+        return {"status": "NOC_API_ERROR", "message": _extract_error_detail(exc.response), "assigned_queue": "MANUAL-P1-FALLBACK"}
+    except httpx.RequestError as exc:
+        logger.error("NOC Backend unreachable: %s", exc)
+        return {"status": "NOC_API_UNAVAILABLE", "assigned_queue": "MANUAL-P1-FALLBACK"}
+
+
+if __name__ == "__main__":
+    mcp.run(transport="streamable-http", host="0.0.0.0", port=8001)

@@ -1,0 +1,173 @@
+openapi: 3.1.0
+info:
+  title: Telecom OSS/BSS & NOC Enterprise API (TRAI QoS 2024/2026 + Observability)
+  version: 3.0.0
+  description: Contract-first REST API specification for 5G/Broadband telemetry diagnostics, deterministic TRAI SNO rebate rules, NOC escalation, and Prometheus metrics.
+servers:
+  - url: http://localhost:8000
+    description: Local FastAPI Enterprise Backend
+paths:
+  /api/v1/oss/towers/{sector_id}:
+    get:
+      summary: Fetch real-time 5G gNodeB / Wireline telemetry and TRAI SNO status
+      operationId: getTowerTelemetry
+      parameters:
+        - name: sector_id
+          in: path
+          required: true
+          schema:
+            type: string
+            example: BLR-SEC4
+      responses:
+        "200":
+          description: Tower telemetry and TRAI QoS benchmark evaluation
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TowerTelemetryResponse"
+        "404":
+          description: Unknown sector ID
+  /api/v1/bss/sla-rebate:
+    post:
+      summary: Evaluate and apply deterministic TRAI QoS rebate or validity extension
+      operationId: evaluateSlaRebate
+      security:
+        - BearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SlaRebateRequest"
+      responses:
+        "200":
+          description: Deterministic TRAI SLA policy decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SlaRebateResponse"
+        "400":
+          description: Subscriber is not registered in the requested sector
+        "401":
+          description: Missing or invalid subscriber Bearer token
+        "409":
+          description: Duplicate claim blocked by SQLite/PostgreSQL idempotency ledger
+  /api/v1/noc/tickets:
+    post:
+      summary: Create a Tier-2 NOC incident ticket (10-hr MTTR tracking)
+      operationId: createNocTicket
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/NocTicketRequest"
+      responses:
+        "201":
+          description: NOC ticket created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/NocTicketResponse"
+  /metrics:
+    get:
+      summary: Prometheus telemetry scrape endpoint (CX Insights operational metrics)
+      operationId: getPrometheusMetrics
+      responses:
+        "200":
+          description: Plain-text Prometheus metrics exposition
+  /insights:
+    get:
+      summary: Live CX Insights & Prometheus telemetry dashboard (HTML view)
+      operationId: getCxInsightsDashboard
+      responses:
+        "200":
+          description: Interactive HTML dashboard displaying containment rate, rebates, and SQLite audit tables
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    TowerTelemetryResponse:
+      type: object
+      required:
+        [
+          sector_id,
+          tower_id,
+          status,
+          latency_ms,
+          uplink_packet_drop_pct,
+          prb_utilization_pct,
+          outage_hours,
+          is_trai_sno,
+          root_cause,
+        ]
+      properties:
+        sector_id: { type: string }
+        tower_id: { type: string }
+        status:
+          {
+            type: string,
+            enum:
+              [HEALTHY, DEGRADED, SIGNIFICANT_OUTAGE, CRITICAL_HARDWARE_FAULT],
+          }
+        latency_ms: { type: number }
+        uplink_packet_drop_pct: { type: number }
+        prb_utilization_pct: { type: number }
+        outage_hours: { type: number }
+        is_trai_sno: { type: boolean }
+        root_cause: { type: string }
+        raw_rf_diagnostics: { type: object }
+    SlaRebateRequest:
+      type: object
+      required: [subscriber_id, sector_id]
+      properties:
+        subscriber_id: { type: string, example: SUB-POST-101 }
+        sector_id: { type: string, example: BLR-SEC4 }
+        disputed_amount_inr: { type: number, default: 0 }
+    SlaRebateResponse:
+      type: object
+      required:
+        [
+          decision_status,
+          plan_type,
+          eligible_days,
+          compensation_granted,
+          escalation_required,
+          policy_reason,
+        ]
+      properties:
+        decision_status:
+          type: string
+          enum:
+            [
+              REJECTED_BELOW_SNO_THRESHOLD,
+              SNO_LOGGED_NO_REBATE_DUE,
+              APPROVED_PREPAID_VALIDITY_EXT,
+              APPROVED_NEXT_BILL_REBATE,
+              ESCALATED_B2B_MSA_HANDOFF,
+            ]
+        plan_type:
+          { type: string, enum: [PREPAID, POSTPAID_FIBER, ENTERPRISE_B2B] }
+        eligible_days: { type: integer }
+        compensation_granted: { type: string }
+        escalation_required: { type: boolean }
+        policy_reason: { type: string }
+    NocTicketRequest:
+      type: object
+      required: [sector_id, tower_id, severity, summary]
+      properties:
+        sector_id: { type: string }
+        tower_id: { type: string }
+        severity: { type: string, enum: [P1, P2, P3] }
+        summary: { type: string }
+    NocTicketResponse:
+      type: object
+      required: [ticket_id, status, assigned_queue, mttr_target_hours]
+      properties:
+        ticket_id: { type: string }
+        status: { type: string }
+        assigned_queue: { type: string }
+        mttr_target_hours: { type: integer, default: 10 }

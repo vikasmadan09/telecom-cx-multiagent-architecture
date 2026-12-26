@@ -1,0 +1,40 @@
+{
+  "title": "Telecom GECX / ADK Conversational Insights & SLA Governance",
+  "uid": "telecom-gecx-insights-v3",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "title": "OSS Network Anomaly Diagnostics (Total Queries)",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "telecom_oss_queries_total", "legendFormat": "OSS Queries" }]
+    },
+    {
+      "id": 2,
+      "title": "BSS TRAI SLA Policy Evaluations",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "telecom_bss_evaluations_total", "legendFormat": "BSS Evaluations" }]
+    },
+    {
+      "id": 3,
+      "title": "Cumulative Next-Bill Rebates Approved (INR)",
+      "type": "stat",
+      "gridPos": { "h": 6, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "telecom_sla_rebates_inr_total", "legendFormat": "INR Rebates" }]
+    },
+    {
+      "id": 4,
+      "title": "Tier-2 NOC Escalations & Guardrail Blocks",
+      "type": "timeseries",
+      "gridPos": { "h": 6, "w": 6, "x": 18, "y": 0 },
+      "targets": [
+        { "expr": "telecom_noc_tickets_total", "legendFormat": "NOC Tickets (10h MTTR)" },
+        { "expr": "telecom_guardrail_blocks_total", "legendFormat": "Prompt Injection / Cap Blocks" }
+      ]
+    }
+  ]
+}
