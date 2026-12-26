@@ -1,6 +1,29 @@
 import os
+import re
+from typing import Optional
+
 from google.adk.agents import Agent
+from google.adk.agents.callback_context import CallbackContext
+from google.adk.models.llm_response import LlmResponse
 from google.adk.tools.mcp_tool.mcp_toolset import MCPToolset, StreamableHTTPConnectionParams
+
+
+def mask_pii_in_response(
+    callback_context: CallbackContext,
+    llm_response: LlmResponse,
+) -> Optional[LlmResponse]:
+    """Deterministically mask subscriber IDs and 10-digit MSISDNs in LLM text replies."""
+    if not llm_response.content or not llm_response.content.parts:
+        return None
+    changed = False
+    for part in llm_response.content.parts:
+        if getattr(part, "text", None):
+            masked = re.sub(r"\bSUB-[A-Z]+-(\d+)\b", r"SUB-***-\1", part.text)
+            masked = re.sub(r"\b\d{6}(\d{4})\b", r"XXXXXX\1", masked)
+            if masked != part.text:
+                part.text = masked
+                changed = True
+    return llm_response if changed else None
 
 MCP_SERVER_URL = os.getenv("TELECOM_MCP_URL", "http://localhost:8001/mcp")
 
@@ -31,6 +54,7 @@ When asked about network drops, slow speeds, or outages in a sector (e.g., BLR-S
 2. Report the tower_id, status, outage_hours, latency_ms, uplink_packet_drop_pct, prb_utilization_pct, root_cause, and whether it breaches TRAI QoS benchmarks (>4h SNO, >50ms latency, >2% uplink drop, >90% PRB load).
 3. Never promise billing credits or rebates yourself—hand control back to the supervisor.""",
     tools=[oss_mcp_tools],
+    after_model_callback=mask_pii_in_response,
 )
 
 # 2. BSS Customer & TRAI SLA Sub-Agent (Deterministic Policy Execution)
@@ -47,6 +71,7 @@ When a subscriber asks for outage compensation, bill rebate, cash refund, or val
    - Never override the INR 500 automated cap or TRAI's >24-hour rebate threshold.
 3. Explain the exact policy_reason clearly.""",
     tools=[bss_mcp_tools],
+    after_model_callback=mask_pii_in_response,
 )
 
 # 3. NOC & GECX Agent Assist Escalation Sub-Agent
@@ -64,6 +89,7 @@ Whenever there is a CRITICAL_HARDWARE_FAULT, an Enterprise B2B SLA breach, a Sig
    - SLA Decision / Provisional Credit Status
    - NOC Ticket ID & Assigned Queue (10-hr MTTR target)""",
     tools=[noc_mcp_tools],
+    after_model_callback=mask_pii_in_response,
 )
 
 # 4. Supervisor / Root Router Agent
@@ -101,4 +127,5 @@ FOR ALL DIAGNOSTIC / BILLING / ESCALATION REQUESTS (STRICT 3-STEP PIPELINE):
         billing_sla_agent,
         noc_escalation_agent,
     ],
+    after_model_callback=mask_pii_in_response,
 )
