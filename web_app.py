@@ -6,7 +6,8 @@ import httpx
 
 BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("/")
 
-app = get_fast_api_app(agents_dir=".", web=True)
+allow_origins = [o.strip() for o in os.getenv("ALLOW_ORIGINS", "*").split(",") if o.strip()]
+app = get_fast_api_app(agents_dir=".", web=True, allow_origins=allow_origins)
 
 
 @app.get("/insights", response_class=HTMLResponse, include_in_schema=False)
