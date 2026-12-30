@@ -186,7 +186,7 @@ components:
         summary: { type: string }
     NocTicketResponse:
       type: object
-      required: [ticket_id, status, assigned_queue, mttr_target_hours]
+      required: [ticket_id, status, assigned_queue]
       properties:
         ticket_id: { type: string }
         status: { type: string }
