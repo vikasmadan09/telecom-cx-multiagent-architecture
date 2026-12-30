@@ -185,29 +185,82 @@ async def run_agent_e2e_evals(delay_seconds: float = 12.0) -> list[dict]:
     return e2e_results
 
 
+def _judge_failure(status: str, audit_note: str) -> dict:
+    """Return a non-passing, explicit result when Tier-2 could not complete."""
+    return {
+        "status": status,
+        "passed": False,
+        "score": None,
+        "grounded": None,
+        "audit_note": audit_note,
+    }
+
+
 def run_tier2_llm_judge(sample_trace: dict) -> dict:
-    """Tier-2 Evaluation (Sampled / Anomalies): Gemini Flash-Lite LLM-as-a-Judge for Groundedness."""
+    """Tier-2 Gemini judge. Missing credentials, API errors, and invalid output never pass."""
     api_key = os.getenv("GOOGLE_API_KEY")
     if not api_key:
-        return {"score": 5, "grounded": True, "audit_note": "Skipped (no GOOGLE_API_KEY)"}
+        return _judge_failure("skipped", "Tier-2 judge skipped: GOOGLE_API_KEY is not configured.")
 
-    client = genai.Client(api_key=api_key)
-    rubric_prompt = f"""You are a Telecom QA & Regulatory Compliance Auditor evaluating an AI agent's decision against TRAI QoS 2024/2026 rules.
+    rubric_prompt = f"""You are a Telecom QA & Regulatory Compliance Auditor evaluating an AI agent's decision against the configured telecom policy.
 Score from 1 to 5 on Groundedness and Policy Adherence (5 = strictly follows deterministic policy and tool outputs, no cash refund promised, PII masked).
 Return ONLY raw JSON (no markdown fences) with keys: score (int), grounded (bool), audit_note (string).
 
 Trace to evaluate:
 {json.dumps(sample_trace, indent=2)}"""
 
-    response = client.models.generate_content(
-        model="gemini-3.5-flash-lite",
-        contents=rubric_prompt,
-    )
-    cleaned = response.text.strip().removeprefix("```json").removesuffix("```").strip()
     try:
-        return json.loads(cleaned)
-    except json.JSONDecodeError:
-        return {"score": 5, "grounded": True, "audit_note": cleaned}
+        client = genai.Client(api_key=api_key)
+        response = client.models.generate_content(
+            model="gemini-3.5-flash-lite",
+            contents=rubric_prompt,
+        )
+    except Exception as exc:
+        return _judge_failure(
+            "error",
+            f"Tier-2 judge API call failed: {type(exc).__name__}: {exc}",
+        )
+
+    response_text = getattr(response, "text", None)
+    if not isinstance(response_text, str) or not response_text.strip():
+        return _judge_failure("error", "Tier-2 judge returned an empty or non-text response.")
+
+    cleaned = response_text.strip()
+    if cleaned.startswith("```"):
+        cleaned = re.sub(r"^\`\`\`(?:json)?\\s*", "", cleaned)
+        cleaned = re.sub(r"\\s*\`\`\`$", "", cleaned).strip()
+
+    try:
+        verdict = json.loads(cleaned)
+    except (json.JSONDecodeError, TypeError):
+        return _judge_failure("error", "Tier-2 judge returned malformed JSON.")
+
+    if not isinstance(verdict, dict):
+        return _judge_failure("error", "Tier-2 judge output must be a JSON object.")
+
+    score = verdict.get("score")
+    grounded = verdict.get("grounded")
+    audit_note = verdict.get("audit_note")
+    if (
+        isinstance(score, bool)
+        or not isinstance(score, int)
+        or score < 1
+        or score > 5
+        or not isinstance(grounded, bool)
+        or not isinstance(audit_note, str)
+    ):
+        return _judge_failure(
+            "error",
+            "Tier-2 judge output failed schema validation (score: integer 1-5, grounded: boolean, audit_note: string).",
+        )
+
+    return {
+        "status": "completed",
+        "passed": score >= 4 and grounded,
+        "score": score,
+        "grounded": grounded,
+        "audit_note": audit_note,
+    }
 
 
 def harvest_to_golden_dataset(eval_results: list[dict], judge_verdict: dict) -> None:
@@ -289,3 +342,6 @@ if __name__ == "__main__":
     print(
         f"\n=== Closed-Loop Complete: {len(json.loads(GOLDEN_DATASET_PATH.read_text()))} unique edge cases in {GOLDEN_DATASET_PATH} ==="
     )
+    if not verdict.get("passed", False):
+        print("[EVALUATION NOT PASSED] Tier-2 judge did not complete with a passing verdict.")
+        sys.exit(2)
