@@ -346,7 +346,7 @@ def harvest_to_candidates(eval_results: list[dict], judge_verdict: dict) -> int:
                 "judge_verdict": judge_verdict,
             }
             with HARVESTED_CANDIDATES_PATH.open("a", encoding="utf-8") as stream:
-                stream.write(json.dumps(candidate) + "\\n")
+                stream.write(json.dumps(candidate) + "\n")
             added += 1
 
     return added
