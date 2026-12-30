@@ -51,10 +51,9 @@ def _visitor_cookie_value(visitor_id: str) -> str:
 
 def _rewrite_user_path(path: str, visitor_id: str) -> str:
     """Rewrite ADK's default /users/user path segment to the visitor's isolated ID."""
-    path = path.replace("/users/user/", f"/users/{visitor_id}/")
-    if path.endswith("/users/user"):
-        path = path[: -len("/users/user")] + f"/users/{visitor_id}"
-    return path
+    # Enforce the cookie identity for every ADK user-scoped route, not only the default "user".
+    # This covers paths such as /apps/{app}/users/{user}/sessions and /users/{user}.
+    return re.sub(r"(/users/)[^/]+", lambda match: match.group(1) + visitor_id, path)
 
 
 class VisitorSessionIsolationMiddleware:
@@ -94,9 +93,10 @@ class VisitorSessionIsolationMiddleware:
             try:
                 data = json.loads(raw_body)
                 if isinstance(data, dict):
-                    if data.get("user_id") == "user":
+                    # Never trust a caller-supplied ADK user identity; bind runs to this browser.
+                    if "user_id" in data:
                         data["user_id"] = visitor_id
-                    if data.get("userId") == "user":
+                    if "userId" in data:
                         data["userId"] = visitor_id
                     raw_body = json.dumps(data).encode("utf-8")
             except (ValueError, UnicodeDecodeError):
