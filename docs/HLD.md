@@ -6,13 +6,13 @@ A portfolio reference architecture demonstrating an Agentic AI layer around synt
 
 ---
 
-## 2. Architecture Scope: Deployed Application (Track A) vs. Enterprise GECX Blueprint (Track B)
+## 2. Architecture Scope: Implemented ADK POC (Track A) vs. Conceptual GECX Target (Track B)
 
-To provide a live, interactive application without incurring per-session Google Cloud GECX or Genesys/Avaya telephony licensing costs, this repository separates **what is built and running live (`Track A`)** from the **Enterprise GECX Adoption Blueprint (`Track B`)** showing how a telecom operator maps this exact core onto Google Cloud's managed CX stack:
+This repository separates the **implemented local reference POC (`Track A`)** from a **conceptual Enterprise GECX target (`Track B`)**. The target is an architecture mapping exercise, not a claim of feature parity or a deployed GECX integration:
 
 ```text
 ====================================================================================================
-TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO) | TRACK B: ENTERPRISE GECX ADOPTION BLUEPRINT
+TRACK A: IMPLEMENTED LOCAL POC                     | TRACK B: CONCEPTUAL ENTERPRISE GECX TARGET
 (Built & Running Live via ADK + FastMCP + FastAPI)| (How a Telco Maps Track A onto Google GECX)
 ====================================================================================================
                                                   |
@@ -57,7 +57,7 @@ TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO) | TRACK B: ENTERPRISE GECX ADO
 
 ---
 
-## 4. Non-Functional Requirements (NFRs) & TRAI QoS Governance
+## 4. Non-Functional Requirements and Scope Boundaries
 
 ### Simulated policy and security boundaries (Track A)
 - The local policy profile uses synthetic thresholds and a fixed set of sector/subscriber fixtures. It is not a legal rules engine and does not implement district/LSA aggregation, affected-subscriber determination, calendar-day outage segmentation, force-majeure exclusions, or statutory reporting.
@@ -72,7 +72,7 @@ TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO) | TRACK B: ENTERPRISE GECX ADO
 
 ---
 
-## 5. Deployment Topology: Single-Container Live App vs. Multi-Pod Kubernetes
+## 5. Deployment Topology: Local POC vs. Reference Kubernetes Manifests
 
-- **Single-Container Runtime (`Dockerfile` + `start.sh`):** Packages `backend.py` (`:8000`), `mcp_server.py` (`:8001`), and `adk web` (`:7860`) into a single container for zero-cost hosting on Hugging Face Spaces / Cloud Run.
-- **Multi-Pod Kubernetes Reference (`deploy/k8s/deployments.yaml` & `network-policy.yaml`):** Splits the three processes into independently scalable Deployments (`oss-bss-backend`, `fastmcp-gateway`, `adk-orchestrator`) wired via `TELECOM_BACKEND_URL` and `TELECOM_MCP_URL`, enforced by zero-trust Ingress `NetworkPolicy` isolation (blocking `adk-orchestrator` from reaching `oss-bss-backend` directly).
+- **Single-Container Runtime (`Dockerfile` + `start.sh`):** Packages the backend (`:8000`), MCP gateway (`:8001`) and ADK UI (`:7860`) into one container for local/demo execution; no cloud deployment or cost guarantee is implied.
+- **Multi-Pod Kubernetes Reference (`deploy/k8s/deployments.yaml` & `network-policy.yaml`):** Shows the three processes as separate reference Deployments with one replica each (`oss-bss-backend`, `fastmcp-gateway`, `adk-orchestrator`) wired via `TELECOM_BACKEND_URL` and `TELECOM_MCP_URL`, enforced by zero-trust Ingress `NetworkPolicy` isolation (blocking `adk-orchestrator` from reaching `oss-bss-backend` directly).
