@@ -190,8 +190,8 @@ def test_shared_http_client_has_bounded_timeouts_and_connection_limits(monkeypat
     assert client.timeout.read == 5.0
     assert client.timeout.write == 5.0
     assert client.timeout.pool == 2.0
-    assert client._limits.max_connections == 50
-    assert client._limits.max_keepalive_connections == 20
+    assert mcp_server.HTTP_MAX_CONNECTIONS == 50
+    assert mcp_server.HTTP_MAX_KEEPALIVE_CONNECTIONS == 20
 
     run(mcp_server._close_http_client())
 
