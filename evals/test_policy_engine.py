@@ -68,6 +68,14 @@ def test_e2e_validator_checks_actual_decision_and_noc_ticket():
     case = evaluation.SPEC_CASES[3]
     calls = [{"name": name, "args": {}} for name in case["expected_tools"]]
     outputs = [
+        {
+            "name": "diagnose_tower_anomaly",
+            "response": {
+                "sector_id": "BLR-IND2",
+                "tower_id": "GNB-BLR-208",
+                "status": "CRITICAL_HARDWARE_FAULT",
+            },
+        },
         {"name": "evaluate_sla_rebate", "response": case["expected_output"]},
         {
             "name": "create_noc_escalation_ticket",
