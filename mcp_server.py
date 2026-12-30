@@ -55,19 +55,19 @@ async def diagnose_tower_anomaly(sector_id: str) -> dict:
     client = _get_http_client()
     try:
         resp = await client.get(f"{BACKEND_URL}/api/v1/oss/towers/{clean_sector}")
-        if resp.status_code == 404:
-            return {"status": "ERROR", "message": _extract_error_detail(resp)}
-        resp.raise_for_status()
+        if resp.status_code >= 400:
+            return {"status": "ERROR", "error_type": "OSS_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "message": _extract_error_detail(resp)}
         raw_data = resp.json()
     except httpx.HTTPStatusError as exc:
         logger.error("OSS Backend HTTP error (%s): %s", exc.response.status_code, _extract_error_detail(exc.response))
         return {"status": "ERROR", "message": _extract_error_detail(exc.response)}
     except httpx.RequestError as exc:
         logger.error("OSS Backend unreachable: %s", exc)
-        return {"status": "TELEMETRY_UNAVAILABLE", "fallback": "ESCALATE_NOC"}
+        return {"status": "ERROR", "error_type": "TELEMETRY_UNAVAILABLE", "retryable": True, "human_action_required": True, "message": "OSS telemetry unavailable; no diagnosis completed. Human NOC triage is required."}
 
     # Payload Trimming (ADR-002): Strip raw_rf_diagnostics to save LLM context tokens
     return {
+        "status": "SUCCESS",
         "sector_id": raw_data["sector_id"],
         "tower_id": raw_data["tower_id"],
         "status": raw_data["status"],
@@ -106,22 +106,15 @@ async def evaluate_sla_rebate(
     client = _get_http_client()
     try:
         resp = await client.post(f"{BACKEND_URL}/api/v1/bss/sla-rebate", json=payload, headers=headers)
-        if resp.status_code == 409:
-            return {
-                "decision_status": "DUPLICATE_CLAIM_BLOCKED",
-                "escalation_required": False,
-                "policy_reason": _extract_error_detail(resp),
-            }
-        if resp.status_code in (400, 404, 422):
-            return {"status": "ERROR", "message": _extract_error_detail(resp)}
-        resp.raise_for_status()
-        return resp.json()
-    except httpx.HTTPStatusError as exc:
-        logger.error("BSS Backend HTTP error (%s): %s", exc.response.status_code, _extract_error_detail(exc.response))
-        return {"decision_status": "BSS_ERROR", "escalation_required": True, "policy_reason": _extract_error_detail(exc.response)}
+        if resp.status_code >= 400:
+            return {"status": "ERROR", "error_type": "BSS_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "human_action_required": resp.status_code in (401, 403, 409) or resp.status_code >= 500, "business_decision_completed": False, "message": _extract_error_detail(resp)}
+        result = resp.json()
+        result["status"] = "SUCCESS"
+        result["business_decision_completed"] = True
+        return result
     except httpx.RequestError as exc:
         logger.error("BSS Backend unreachable: %s", exc)
-        return {"decision_status": "BSS_UNAVAILABLE", "escalation_required": True}
+        return {"status": "ERROR", "error_type": "BSS_BACKEND_UNAVAILABLE", "retryable": True, "human_action_required": True, "business_decision_completed": False, "message": "BSS service unavailable; no SLA decision was completed."}
 
 
 @mcp.tool()
@@ -143,16 +136,15 @@ async def create_noc_escalation_ticket(
     client = _get_http_client()
     try:
         resp = await client.post(f"{BACKEND_URL}/api/v1/noc/tickets", json=payload, headers={"Authorization": DEMO_USER_JWT})
-        if resp.status_code in (400, 422):
-            return {"status": "ERROR", "message": _extract_error_detail(resp)}
-        resp.raise_for_status()
-        return resp.json()
-    except httpx.HTTPStatusError as exc:
-        logger.error("NOC Backend HTTP error (%s): %s", exc.response.status_code, _extract_error_detail(exc.response))
-        return {"status": "NOC_API_ERROR", "message": _extract_error_detail(exc.response), "assigned_queue": "MANUAL-P1-FALLBACK"}
+        if resp.status_code >= 400:
+            return {"status": "ERROR", "error_type": "NOC_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "ticket_created": False, "human_action_required": True, "message": _extract_error_detail(resp)}
+        result = resp.json()
+        result["status"] = "SUCCESS"
+        result["ticket_created"] = True
+        return result
     except httpx.RequestError as exc:
         logger.error("NOC Backend unreachable: %s", exc)
-        return {"status": "NOC_API_UNAVAILABLE", "assigned_queue": "MANUAL-P1-FALLBACK"}
+        return {"status": "ERROR", "error_type": "NOC_BACKEND_UNAVAILABLE", "retryable": True, "ticket_created": False, "human_action_required": True, "message": "NOC service unavailable; no ticket was created. Human NOC action is required through the approved operational channel."}
 
 
 if __name__ == "__main__":
