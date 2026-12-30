@@ -317,11 +317,11 @@ def evaluate_sla_rebate(
             tower_status=tower["status"],
             disputed_amount_inr=float(req.disputed_amount_inr),
         )
-        if decision.decision_status not in {
-            "REJECTED_BELOW_SNO_THRESHOLD",
-            "SNO_LOGGED_NO_REBATE_DUE",
+        if decision.decision_status in {
+            "APPROVED_PREPAID_VALIDITY_EXT",
+            "APPROVED_NEXT_BILL_REBATE",
             "ESCALATED_B2B_MSA_HANDOFF",
-        } or decision.decision_status == "ESCALATED_B2B_MSA_HANDOFF" and decision.eligible_days > 0:
+        } and decision.eligible_days > 0:
             try:
                 conn.execute(
                     "INSERT INTO sla_ledger VALUES (?, ?, ?, ?, ?, ?, ?)",
