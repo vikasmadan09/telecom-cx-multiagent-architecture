@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: Telecom OSS/BSS & NOC Enterprise API (TRAI QoS 2024/2026 + Observability)
+  title: Telecom OSS/BSS & NOC Demo API (Simulated Policy + Observability)
   version: 3.0.0
-  description: Contract-first REST API specification for 5G/Broadband telemetry diagnostics, deterministic TRAI SNO rebate rules, NOC escalation, and Prometheus metrics.
+  description: Contract-first REST API specification for synthetic 5G/Broadband telemetry diagnostics, deterministic demo-policy decisions, NOC escalation, and Prometheus metrics. Not a statutory compliance API.
 servers:
   - url: http://localhost:8000
     description: Local FastAPI Enterprise Backend
@@ -29,7 +29,7 @@ paths:
           description: Unknown sector ID
   /api/v1/bss/sla-rebate:
     post:
-      summary: Evaluate and apply deterministic TRAI QoS rebate or validity extension
+      summary: Evaluate the deterministic simulated policy and record an eligible demo ledger outcome
       operationId: evaluateSlaRebate
       security:
         - BearerAuth: []
@@ -41,7 +41,7 @@ paths:
               $ref: "#/components/schemas/SlaRebateRequest"
       responses:
         "200":
-          description: Deterministic TRAI SLA policy decision
+          description: Deterministic simulated policy decision
           content:
             application/json:
               schema:
@@ -49,7 +49,7 @@ paths:
         "400":
           description: Subscriber is not registered in the requested sector
         "401":
-          description: Missing or invalid subscriber Bearer token
+          description: Missing or invalid local-demo service token (not JWT validation)
         "409":
           description: Duplicate claim blocked by SQLite/PostgreSQL idempotency ledger
   /api/v1/noc/tickets:
@@ -88,7 +88,7 @@ components:
     BearerAuth:
       type: http
       scheme: bearer
-      bearerFormat: JWT
+      bearerFormat: opaque demo service token
   schemas:
     TowerTelemetryResponse:
       type: object
