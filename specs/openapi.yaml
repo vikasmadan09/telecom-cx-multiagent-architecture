@@ -51,7 +51,7 @@ paths:
         "401":
           description: Missing or invalid local-demo service token (not JWT validation)
         "409":
-          description: Duplicate claim blocked by SQLite/PostgreSQL idempotency ledger
+          description: Duplicate claim blocked by the SQLite uniqueness constraint for subscriber, sector and claim date
   /api/v1/noc/tickets:
     post:
       summary: Create a simulated Tier-2 NOC incident ticket
