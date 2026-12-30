@@ -422,6 +422,17 @@ def create_noc_ticket(
     )
 
 
+@app.get("/healthz")
+def health_check():
+    """Readiness check: verify the SQLite database is reachable."""
+    try:
+        with get_db() as conn:
+            conn.execute("SELECT 1").fetchone()
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="Backend database is unavailable.") from exc
+    return {"status": "ok", "database": "reachable"}
+
+
 @app.get("/metrics", response_class=PlainTextResponse)
 def prometheus_metrics():
     snap = get_metrics_snapshot()
