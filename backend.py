@@ -61,6 +61,11 @@ def format_ist(dt: datetime) -> str:
     return dt.strftime("%Y-%m-%d %H:%M:%S IST")
 
 
+def require_demo_service_token(authorization: Optional[str]) -> None:
+    """Validate the configured local-demo service token; not a JWT verifier."""
+    require_demo_service_token(authorization)
+
+
 def mask_subscriber_id(subscriber_id: str) -> str:
     """Mask subscriber IDs while preserving prefix/suffix structure for auditability."""
     masked = re.sub(r"\b(SUB-[A-Z]+-)(\d+)\b", r"SUB-***-\2", subscriber_id)
@@ -320,8 +325,7 @@ def evaluate_sla_rebate(
         if decision.decision_status in {
             "APPROVED_PREPAID_VALIDITY_EXT",
             "APPROVED_NEXT_BILL_REBATE",
-            "ESCALATED_B2B_MSA_HANDOFF",
-        } and decision.eligible_days > 0:
+        }:
             try:
                 conn.execute(
                     "INSERT INTO sla_ledger VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -369,7 +373,11 @@ def evaluate_sla_rebate(
 
 
 @app.post("/api/v1/noc/tickets", response_model=NocTicketResponse, status_code=201)
-def create_noc_ticket(req: NocTicketRequest):
+def create_noc_ticket(
+    req: NocTicketRequest,
+    authorization: Optional[str] = Header(default=None),
+):
+    require_demo_service_token(authorization)
     inc_metric("telecom_noc_tickets_total")
     ticket_id = f"NOC-{uuid.uuid4().hex[:5].upper()}"
     queue = "TIER2-RAN-HARDWARE-BLR" if req.severity == "P1" else "NOC-TRANSPORT-OPS-BLR"
