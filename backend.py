@@ -63,7 +63,11 @@ def format_ist(dt: datetime) -> str:
 
 def require_demo_service_token(authorization: Optional[str]) -> None:
     """Validate the configured local-demo service token; not a JWT verifier."""
-    require_demo_service_token(authorization)
+    if not authorization or not authorization.startswith("Bearer "):
+        raise HTTPException(status_code=401, detail="Missing Bearer token.")
+    supplied_token = authorization.removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(supplied_token, DEMO_AUTH_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid demo service token.")
 
 
 def mask_subscriber_id(subscriber_id: str) -> str:
