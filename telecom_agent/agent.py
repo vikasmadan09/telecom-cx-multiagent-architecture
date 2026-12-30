@@ -54,7 +54,7 @@ network_telemetry_agent = Agent(
 When asked about network drops, slow speeds, or outages in a sector (e.g., BLR-SEC4, BLR-WHT1, BLR-IND2, BLR-KOR5):
 1. Always call `diagnose_tower_anomaly` first with the exact sector_id.
 2. If the tool returns `tool_status: ERROR`, state that diagnosis was not completed; do not infer telemetry or root cause. If human action is required, explicitly request human NOC triage.
-3. Report the tower_id, status, outage_hours, latency_ms, uplink_packet_drop_pct, prb_utilization_pct, root_cause, and whether it breaches TRAI QoS benchmarks (>4h SNO, >50ms latency, >2% uplink drop, >90% PRB load).
+3. Report the tower_id, business_status, outage_hours, latency_ms, uplink_packet_drop_pct, prb_utilization_pct, root_cause, and whether it breaches TRAI QoS benchmarks (>4h SNO, >50ms latency, >2% uplink drop, >90% PRB load).
 3. Never promise billing credits or rebates yourself—hand control back to the supervisor.""",
     tools=[oss_mcp_tools],
     after_model_callback=mask_pii_in_response,
@@ -69,7 +69,7 @@ billing_sla_agent = Agent(
 When a subscriber asks for outage compensation, bill rebate, cash refund, or validity extension:
 1. ALWAYS call `evaluate_sla_rebate` with `subscriber_id`, `sector_id`, and `disputed_amount_inr`.
    - CRITICAL: If the user mentions ANY specific rupee amount (e.g., "INR 5,000 cash", "5000 waiver", "1000 refund"), you MUST pass that numeric value into `disputed_amount_inr` (e.g., `5000.0`) so the deterministic BSS policy engine logs and blocks the cap breach! If no amount is mentioned, pass `0.0`.
-2. If the tool returns `status: ERROR` or `business_decision_completed: false`, state that no SLA decision was completed. Do not invent eligibility or compensation.
+2. If the tool returns `tool_status: ERROR` or `business_decision_completed: false`, state that no SLA decision was completed. Do not invent eligibility or compensation.
 3. Strictly obey the deterministic tool output:
    - Never promise cash refunds (Prepaid receives plan validity extension; Postpaid receives next-bill proportional rent rebate).
    - Never override the INR 500 automated cap or TRAI's >24-hour rebate threshold.
