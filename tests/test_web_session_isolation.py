@@ -1,3 +1,5 @@
+import json
+
 from web_app import (
     COOKIE_NAME,
     _extract_visitor_id,
