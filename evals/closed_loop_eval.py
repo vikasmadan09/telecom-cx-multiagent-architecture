@@ -323,6 +323,7 @@ if __name__ == "__main__":
     for r in t1_results:
         print(f"[{'PASS' if r['passed'] else 'FAIL'}] {r['spec_id']}: {r['description']}")
 
+    all_eval_results = list(t1_results)
     judge_target = t1_results[-1]
 
     if args.e2e or os.getenv("RUN_AGENT_E2E") == "1":
@@ -331,6 +332,7 @@ if __name__ == "__main__":
         for r in e2e_results:
             tools_str = " -> ".join(c["name"] for c in r["tool_calls"])
             print(f"[{'PASS' if r['passed'] else 'FAIL'}] {r['spec_id']}: {tools_str}")
+        all_eval_results.extend(e2e_results)
         judge_target = e2e_results[-1]
 
     print("\n=== Running Tier-2 Gemini Flash-Lite LLM-as-a-Judge ===")
@@ -341,6 +343,13 @@ if __name__ == "__main__":
     print(
         f"\n=== Closed-Loop Complete: {len(json.loads(GOLDEN_DATASET_PATH.read_text()))} unique edge cases in {GOLDEN_DATASET_PATH} ==="
     )
-    if not verdict.get("passed", False):
-        print("[EVALUATION NOT PASSED] Tier-2 judge did not complete with a passing verdict.")
+    tier1_passed = all(item.get("passed", False) for item in t1_results)
+    e2e_passed = all(item.get("passed", False) for item in all_eval_results[len(t1_results):])
+    tier2_passed = verdict.get("passed", False)
+
+    if not (tier1_passed and e2e_passed and tier2_passed):
+        print(
+            "[EVALUATION NOT PASSED] "
+            f"Tier-1={tier1_passed}, E2E={e2e_passed}, Tier-2={tier2_passed}"
+        )
         sys.exit(2)
