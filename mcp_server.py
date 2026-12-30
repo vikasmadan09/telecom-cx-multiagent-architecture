@@ -202,7 +202,19 @@ async def create_noc_escalation_ticket(
         }
     except ValueError as exc:
         logger.error("NOC Backend returned an invalid payload: %s", exc)
-        return {"tool_status": "ERROR", "error_type": "NOC_INVALID_RESPONSE", "retryable": False, "ticket_created": False, "human_action_required": True, "message": str(exc)}
+        return {
+            "tool_status": "ERROR",
+            "error_type": "NOC_OUTCOME_UNKNOWN",
+            "ticket_outcome": "UNKNOWN",
+            "retryable": False,
+            "ticket_created": False,
+            "human_action_required": True,
+            "message": (
+                "NOC backend returned an invalid success response; ticket creation may have "
+                "committed. Reconcile against the NOC ticket ledger before any retry. "
+                f"Details: {exc}"
+            ),
+        }
 
 
 if __name__ == "__main__":
