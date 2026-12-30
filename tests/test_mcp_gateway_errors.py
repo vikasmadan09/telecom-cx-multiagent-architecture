@@ -12,8 +12,11 @@ class FakeResponse:
         self.status_code = status_code
         self._payload = payload or {}
         self.text = text
+        self.json_error = None
 
     def json(self):
+        if self.json_error:
+            raise self.json_error
         return self._payload
 
     def raise_for_status(self):
@@ -67,7 +70,7 @@ def test_bss_unavailable_has_no_business_decision(monkeypatch):
 
 
 def test_bss_success_is_explicitly_marked(monkeypatch):
-    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(200, {"decision_status": "NO_REBATE"})))
+    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(200, {"decision_status": "NO_REBATE", "plan_type": "POSTPAID_FIBER", "eligible_days": 0, "compensation_granted": "NONE", "escalation_required": False, "policy_reason": "No qualifying outage."})))
     result = run(mcp_server.evaluate_sla_rebate("SUB-POST-101", "BLR-SEC4"))
     assert result["tool_status"] == "SUCCESS"
     assert result["business_decision_completed"] is True
@@ -82,10 +85,56 @@ def test_noc_unavailable_does_not_claim_ticket_created(monkeypatch):
 
 
 def test_noc_success_confirms_ticket_created(monkeypatch):
-    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(201, {"ticket_id": "NOC-123", "status": "OPEN"})))
+    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(201, {"ticket_id": "NOC-123", "status": "OPEN", "assigned_queue": "NOC-P1"})))
     result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
     assert result["tool_status"] == "SUCCESS"
     assert result["ticket_created"] is True
     assert result["ticket_id"] == "NOC-123"
     assert result["status"] == "OPEN"
     assert result["tool_status"] == "SUCCESS"
+
+
+@pytest.mark.parametrize("tool_name,expected_error", [
+    ("diagnose_tower_anomaly", "OSS_INVALID_RESPONSE"),
+    ("evaluate_sla_rebate", "BSS_INVALID_RESPONSE"),
+    ("create_noc_escalation_ticket", "NOC_INVALID_RESPONSE"),
+])
+def test_invalid_json_from_backend_fails_closed(monkeypatch, tool_name, expected_error):
+    response = FakeResponse(200, {})
+    response.json_error = ValueError("invalid json")
+    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=response))
+    if tool_name == "diagnose_tower_anomaly":
+        result = run(mcp_server.diagnose_tower_anomaly("BLR-SEC4"))
+    elif tool_name == "evaluate_sla_rebate":
+        result = run(mcp_server.evaluate_sla_rebate("SUB-POST-101", "BLR-SEC4"))
+    else:
+        result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
+    assert result["tool_status"] == "ERROR"
+    assert result["error_type"] == expected_error
+    if tool_name == "evaluate_sla_rebate":
+        assert result["business_decision_completed"] is False
+    if tool_name == "create_noc_escalation_ticket":
+        assert result["ticket_created"] is False
+
+
+def test_oss_missing_required_field_fails_closed(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(200, {"sector_id": "BLR-SEC4"})))
+    result = run(mcp_server.diagnose_tower_anomaly("BLR-SEC4"))
+    assert result["tool_status"] == "ERROR"
+    assert result["error_type"] == "OSS_INVALID_RESPONSE"
+
+
+def test_bss_missing_decision_fields_fails_closed(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(200, {"decision_status": "NO_REBATE"})))
+    result = run(mcp_server.evaluate_sla_rebate("SUB-POST-101", "BLR-SEC4"))
+    assert result["tool_status"] == "ERROR"
+    assert result["error_type"] == "BSS_INVALID_RESPONSE"
+    assert result["business_decision_completed"] is False
+
+
+def test_noc_missing_ticket_fields_fails_closed(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(201, {"ticket_id": "NOC-123", "status": "OPEN"})))
+    result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
+    assert result["tool_status"] == "ERROR"
+    assert result["error_type"] == "NOC_INVALID_RESPONSE"
+    assert result["ticket_created"] is False
