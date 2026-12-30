@@ -5,6 +5,59 @@
 
 A portfolio reference implementation of a telecom customer-experience workflow using synthetic **Operations Support Systems (OSS)** and **Business Support Systems (BSS)** data. It demonstrates hierarchical Google ADK agents, a FastMCP tool gateway, deterministic demo-policy decisions, human escalation, and a governed evaluation lifecycle. It is not connected to live telecom systems and does not claim statutory compliance.
 
+## Quick Start
+
+### Prerequisites
+
+- Docker Engine with the Docker CLI, or Python 3.11+ and `pip`.
+- A Google AI API key for live ADK conversations. The deterministic unit tests do not require Google credentials.
+
+### Run the local demo with Docker
+
+From the repository root:
+
+```bash
+docker build -t telecom-cx-agent .
+docker run --rm -p 7860:7860 \
+  -e GOOGLE_API_KEY="$GOOGLE_API_KEY" \
+  -e TELECOM_DEMO_BEARER_TOKEN="local-demo-token" \
+  -e ALLOW_ORIGINS="http://localhost:7860" \
+  telecom-cx-agent
+```
+
+Open http://localhost:7860. The container starts the backend, MCP gateway and ADK Web UI; only the UI port needs to be published for the single-container demo. Set `GOOGLE_API_KEY` in your shell before running Docker. Do not put real credentials in the image or commit them to the repository.
+
+### Install and run the offline checks
+
+For a local Python environment (without starting the conversational UI):
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -r requirements-dev.txt
+python -m compileall -q evals
+python -m pytest -q evals tests
+```
+
+These checks use deterministic fixtures and mocked judge responses; they do not call Gemini or connect to live telecom systems.
+
+### Run the evaluation pipeline
+
+The full evaluation CLI invokes Tier-1 deterministic evaluation and the Tier-2 Gemini judge. Configure `GOOGLE_API_KEY` before running it:
+
+```bash
+GOOGLE_API_KEY="$GOOGLE_API_KEY" python -m evals.closed_loop_eval
+```
+
+To additionally run the live ADK + MCP end-to-end scenarios, start the application services and run:
+
+```bash
+GOOGLE_API_KEY="$GOOGLE_API_KEY" python -m evals.closed_loop_eval --e2e
+```
+
+The E2E option makes real model calls and is subject to API availability and quota. If Tier-2 credentials are missing or the judge fails, the judge result is explicitly non-passing and the full evaluation command exits unsuccessfully; a skipped judge is not counted as a pass. CI currently compiles the evaluation modules and runs the offline unit tests only. It does not execute live Gemini E2E scenarios.
+
 ---
 
 ## Side-by-Side Architecture: Open-Source Core vs. Managed Google Cloud GECX
@@ -13,7 +66,7 @@ This repository implements **Track A**, a locally runnable ADK/FastMCP/FastAPI r
 
 ```text
 ====================================================================================================
-TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO)       |   TRACK B: ENTERPRISE GECX ADOPTION BLUEPRINT
+TRACK A: RUNNABLE LOCAL POC (IMPLEMENTED IN THIS REPO)       |   TRACK B: ENTERPRISE GECX ADOPTION BLUEPRINT
 ====================================================================================================
 [1. ADK MULTI-AGENT POC]                          |   [1. GECX TARGET: CX AGENT STUDIO]
  • Google ADK Supervisor Router                    |    • Root Generative Playbook (Triage & RAG)
