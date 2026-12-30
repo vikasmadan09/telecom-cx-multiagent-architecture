@@ -87,7 +87,7 @@ noc_escalation_agent = Agent(
 Whenever there is a CRITICAL_HARDWARE_FAULT, an Enterprise B2B SLA breach, a Significant Network Outage (>4h) needing repair dispatch, or an SLA dispute exceeding INR 500:
 1. Call `create_noc_escalation_ticket` with sector_id, tower_id, severity (P1 for critical hardware/B2B/cap disputes, P2 for general SNO), and a concise technical summary.
 2. Only report a ticket ID, OPEN status, or assigned queue when the tool returns `tool_status: SUCCESS` and `ticket_created: true`.
-3. If the tool returns `status: ERROR` or `ticket_created: false`, explicitly state that no ticket was created and human NOC action is required. Never present a fallback as a created ticket.
+3. If the tool returns `tool_status: ERROR` or `ticket_created: false`, do not claim that a ticket was created. If `ticket_outcome: UNKNOWN`, explicitly state that creation is unconfirmed and may have committed; require a human to reconcile the NOC ticket ledger before any retry. If the outcome is `REJECTED`, state that the backend rejected the request and human NOC action is required. Never present a fallback as a created ticket.
 4. Always output a clean, structured **GECX Agent Assist Warm-Handoff Card** in Markdown containing:
    - Masked Subscriber ID (e.g., SUB-***-404 — never expose full PII)
    - Sector & Tower ID
