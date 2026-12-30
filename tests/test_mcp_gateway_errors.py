@@ -223,3 +223,29 @@ def test_gateway_shutdown_is_safe_when_client_is_absent(monkeypatch):
     run(mcp_server._close_http_client())
 
     assert mcp_server._http_client is None
+
+
+
+def test_fastmcp_lifespan_closes_shared_client_on_shutdown(monkeypatch):
+    class CloseTrackingClient:
+        is_closed = False
+
+        def __init__(self):
+            self.close_calls = 0
+
+        async def aclose(self):
+            self.close_calls += 1
+            self.is_closed = True
+
+    client = CloseTrackingClient()
+    monkeypatch.setattr(mcp_server, "_http_client", client)
+
+    async def exercise_lifespan():
+        async with mcp_server._gateway_lifespan(None) as state:
+            assert state == {}
+            assert mcp_server._http_client is client
+        assert client.is_closed is True
+        assert client.close_calls == 1
+        assert mcp_server._http_client is None
+
+    run(exercise_lifespan())
