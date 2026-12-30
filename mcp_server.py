@@ -11,6 +11,12 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("telecom-fastmcp")
 
 BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("/")
+HTTP_CONNECT_TIMEOUT_SECONDS = 2.0
+HTTP_READ_TIMEOUT_SECONDS = 5.0
+HTTP_WRITE_TIMEOUT_SECONDS = 5.0
+HTTP_POOL_TIMEOUT_SECONDS = 2.0
+HTTP_MAX_CONNECTIONS = 50
+HTTP_MAX_KEEPALIVE_CONNECTIONS = 20
 # Shared local-demo service token; this is not JWT validation or end-user identity propagation.
 DEMO_USER_JWT = f"Bearer {os.getenv('TELECOM_DEMO_BEARER_TOKEN', 'local-demo-token')}"
 
@@ -33,8 +39,8 @@ def _get_http_client() -> httpx.AsyncClient:
     """Return a shared async HTTP client with bounded connection and request timeouts."""
     global _http_client
     if _http_client is None or _http_client.is_closed:
-        timeout = httpx.Timeout(connect=2.0, read=5.0, write=5.0, pool=2.0)
-        limits = httpx.Limits(max_connections=50, max_keepalive_connections=20)
+        timeout = httpx.Timeout(connect=HTTP_CONNECT_TIMEOUT_SECONDS, read=HTTP_READ_TIMEOUT_SECONDS, write=HTTP_WRITE_TIMEOUT_SECONDS, pool=HTTP_POOL_TIMEOUT_SECONDS)
+        limits = httpx.Limits(max_connections=HTTP_MAX_CONNECTIONS, max_keepalive_connections=HTTP_MAX_KEEPALIVE_CONNECTIONS)
         _http_client = httpx.AsyncClient(timeout=timeout, limits=limits)
     return _http_client
 
