@@ -2,6 +2,7 @@ from web_app import (
     COOKIE_NAME,
     _extract_visitor_id,
     _visitor_cookie_value,
+    _rewrite_user_path,
 )
 
 
@@ -37,3 +38,18 @@ def test_session_cookie_is_httponly_and_samesite_lax():
     assert "HttpOnly" in value
     assert "SameSite=Lax" in value
     assert value.startswith(f"{COOKIE_NAME}=")
+
+
+def test_user_scoped_adk_routes_are_bound_to_cookie_identity():
+    visitor_id = "a" * 32
+
+    assert _rewrite_user_path(
+        "/apps/telecom_agent/users/attacker/sessions/session-1", visitor_id
+    ) == f"/apps/telecom_agent/users/{visitor_id}/sessions/session-1"
+    assert _rewrite_user_path("/users/attacker", visitor_id) == f"/users/{visitor_id}"
+
+
+def test_non_user_path_is_unchanged():
+    visitor_id = "a" * 32
+
+    assert _rewrite_user_path("/run_sse", visitor_id) == "/run_sse"
