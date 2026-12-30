@@ -83,7 +83,7 @@ TRACK A: RUNNABLE LOCAL POC (IMPLEMENTED IN THIS REPO)       |   TRACK B: ENTERP
 [3. SYNTHETIC OSS/BSS & SQLITE]                   |   [3. TARGET: TELECOM OSS/BSS DATA BACKBONE]
  • FastAPI Microservices + SQLite Ledger           |    • Cloud SQL PostgreSQL (ACID Billing Ledger)
  • Deterministic versioned simulated policy engine         |    • Memorystore Redis (Stateless Session State)
- • Idempotency Guardrail (HTTP 409)                |    • Legacy RAN Telemetry, CRM & NOC Queues
+ • Duplicate-claim guardrail (HTTP 409; not idempotency replay)                |    • Legacy RAN Telemetry, CRM & NOC Queues
                                                    |
 [4. AGENT ASSIST & EVALUATION POC]                |   [4. TARGET: AGENT ASSIST, INSIGHTS & EVALS]
  • Structured Agent Assist Markdown Warm-Handoff Card  |    • <agent-assist-ui-modules> + UI Connector
@@ -128,6 +128,10 @@ sequenceDiagram
 ## Scope and Regulatory Boundary
 
 The policy engine is a synthetic portfolio policy, not a TRAI compliance implementation. See [Regulatory Scope](docs/REGULATORY_SCOPE.md) for official references, effective-date notes and explicit implementation gaps. The GECX column is a target architecture, not a deployed integration.
+
+## Architecture Readiness and Interview Preparation
+
+See [CX Conversational AI Architecture Readiness](docs/CX_ARCHITECTURE_READINESS.md) for the enterprise target architecture, voice/contact-centre integration considerations, RAG, identity and security boundaries, reliability/HA/DR, evaluation governance, productionisation roadmap and role-aligned learning priorities. Implemented POC capabilities, conceptual GECX mapping and future enterprise extensions are explicitly separated.
 
 ## Evaluation Governance
 
