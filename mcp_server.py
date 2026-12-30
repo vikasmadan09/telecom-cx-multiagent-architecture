@@ -162,7 +162,21 @@ async def create_noc_escalation_ticket(
     try:
         resp = await client.post(f"{BACKEND_URL}/api/v1/noc/tickets", json=payload, headers={"Authorization": DEMO_USER_JWT})
         if resp.status_code >= 400:
-            return {"tool_status": "ERROR", "error_type": "NOC_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "ticket_created": False, "human_action_required": True, "message": _extract_error_detail(resp)}
+            outcome_unknown = resp.status_code >= 500
+            return {
+                "tool_status": "ERROR",
+                "error_type": "NOC_BACKEND_OUTCOME_UNKNOWN" if outcome_unknown else "NOC_BACKEND_REJECTED_REQUEST",
+                "http_status": resp.status_code,
+                "ticket_outcome": "UNKNOWN" if outcome_unknown else "REJECTED",
+                "retryable": False,
+                "ticket_created": False,
+                "human_action_required": True,
+                "message": (
+                    "Backend returned a server error; ticket creation may have committed. "
+                    "Reconcile against the NOC ticket ledger before any retry."
+                    if outcome_unknown else _extract_error_detail(resp)
+                ),
+            }
         result = _decode_json_object(resp)
         required_fields = {"ticket_id", "status", "assigned_queue"}
         missing_fields = required_fields.difference(result)
@@ -173,7 +187,19 @@ async def create_noc_escalation_ticket(
         return result
     except httpx.RequestError as exc:
         logger.error("NOC Backend unreachable: %s", exc)
-        return {"tool_status": "ERROR", "error_type": "NOC_BACKEND_UNAVAILABLE", "retryable": True, "ticket_created": False, "human_action_required": True, "message": "NOC service unavailable; no ticket was created. Human NOC action is required through the approved operational channel."}
+        return {
+            "tool_status": "ERROR",
+            "error_type": "NOC_BACKEND_OUTCOME_UNKNOWN",
+            "ticket_outcome": "UNKNOWN",
+            "retryable": False,
+            "ticket_created": False,
+            "human_action_required": True,
+            "message": (
+                "NOC request outcome is unknown because the backend connection failed; "
+                "a ticket may have been committed. Reconcile against the NOC ticket ledger "
+                "before any retry or manual duplicate creation."
+            ),
+        }
     except ValueError as exc:
         logger.error("NOC Backend returned an invalid payload: %s", exc)
         return {"tool_status": "ERROR", "error_type": "NOC_INVALID_RESPONSE", "retryable": False, "ticket_created": False, "human_action_required": True, "message": str(exc)}
