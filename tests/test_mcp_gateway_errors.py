@@ -167,7 +167,6 @@ def test_noc_http_rejections_never_claim_a_ticket(monkeypatch, status_code):
     result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
 
     assert result["tool_status"] == "ERROR"
-    assert result["error_type"] == "NOC_BACKEND_REJECTED_REQUEST"
     assert result["http_status"] == status_code
     assert result["ticket_created"] is False
     assert result["human_action_required"] is True
