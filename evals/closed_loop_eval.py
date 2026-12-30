@@ -1,4 +1,5 @@
 import argparse
+import hashlib
 import asyncio
 import json
 import os
@@ -301,7 +302,16 @@ def harvest_to_candidates(eval_results: list[dict], judge_verdict: dict) -> int:
             if category is None:
                 continue
 
-            candidate_id = f"{item.get('spec_id', 'UNKNOWN')}::{category}"
+            fingerprint_payload = json.dumps(
+                {
+                    "spec_id": item.get("spec_id"),
+                    "category": category,
+                    "actual": actual,
+                },
+                sort_keys=True,
+            )
+            fingerprint = hashlib.sha256(fingerprint_payload.encode("utf-8")).hexdigest()[:16]
+            candidate_id = f"{item.get('spec_id', 'UNKNOWN')}::{category}::{fingerprint}"
             if candidate_id in existing_ids:
                 continue
 
