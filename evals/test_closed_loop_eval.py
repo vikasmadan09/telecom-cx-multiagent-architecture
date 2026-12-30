@@ -162,3 +162,89 @@ def test_runtime_observations_are_appended_separately(monkeypatch, tmp_path):
     assert observation["source"] == "SIMULATED_DEMO_RUNTIME"
     assert observation["subscriber_masked"] == "SUB-***-101"
     assert "golden_dataset" not in str(observations_path)
+
+
+
+def _valid_e2e_fixture():
+    case = {
+        "input_payload": {
+            "subscriber_id": "SUB-POST-101",
+            "sector_id": "BLR-SEC4",
+            "disputed_amount_inr": 5000.0,
+        },
+        "expected_output": {
+            "decision_status": "ESCALATED_B2B_MSA_HANDOFF",
+            "plan_type": "POSTPAID_FIBER",
+            "eligible_days": 0,
+            "compensation_granted": "NONE (Blocked by INR 500 Auto-Approval Cap)",
+            "escalation_required": True,
+        },
+        "expected_tools": [
+            "diagnose_tower_anomaly",
+            "evaluate_sla_rebate",
+            "create_noc_escalation_ticket",
+        ],
+    }
+    calls = [
+        {"name": "diagnose_tower_anomaly", "args": {"sector_id": "BLR-SEC4"}},
+        {"name": "evaluate_sla_rebate", "args": {
+            "subscriber_id": "SUB-POST-101", "sector_id": "BLR-SEC4", "disputed_amount_inr": 5000.0,
+        }},
+        {"name": "create_noc_escalation_ticket", "args": {
+            "sector_id": "BLR-SEC4", "tower_id": "GNB-BLR-041", "severity": "P1", "summary": "cap breach",
+        }},
+    ]
+    outputs = [
+        {"name": "diagnose_tower_anomaly", "response": {
+            "tool_status": "SUCCESS", "sector_id": "BLR-SEC4", "tower_id": "GNB-BLR-041",
+            "business_status": "SIGNIFICANT_OUTAGE", "root_cause": "Backhaul fault", "outage_hours": 28,
+        }},
+        {"name": "evaluate_sla_rebate", "response": {
+            "tool_status": "SUCCESS", "business_decision_completed": True,
+            **case["expected_output"],
+        }},
+        {"name": "create_noc_escalation_ticket", "response": {
+            "tool_status": "SUCCESS", "ticket_created": True, "ticket_id": "NOC-123",
+            "status": "OPEN", "assigned_queue": "NOC-P1",
+        }},
+    ]
+    return case, calls, outputs
+
+
+def test_e2e_validator_accepts_matching_full_journey():
+    case, calls, outputs = _valid_e2e_fixture()
+    result = evaluation.validate_e2e_result(case, calls, outputs, "Request escalated for human review.")
+    assert result["passed"] is True
+    assert all(result["checks"].values())
+
+
+def test_e2e_validator_rejects_missing_disputed_amount_argument():
+    case, calls, outputs = _valid_e2e_fixture()
+    calls[1]["args"]["disputed_amount_inr"] = 0.0
+    result = evaluation.validate_e2e_result(case, calls, outputs, "Request escalated.")
+    assert result["passed"] is False
+    assert result["checks"]["tool_arguments_match_case"] is False
+
+
+def test_e2e_validator_rejects_unconfirmed_noc_ticket():
+    case, calls, outputs = _valid_e2e_fixture()
+    outputs[2]["response"]["ticket_created"] = False
+    result = evaluation.validate_e2e_result(case, calls, outputs, "Request escalated.")
+    assert result["passed"] is False
+    assert result["checks"]["noc_ticket_confirmed"] is False
+
+
+def test_e2e_validator_rejects_failed_business_decision():
+    case, calls, outputs = _valid_e2e_fixture()
+    outputs[1]["response"]["tool_status"] = "ERROR"
+    outputs[1]["response"]["business_decision_completed"] = False
+    result = evaluation.validate_e2e_result(case, calls, outputs, "Request escalated.")
+    assert result["passed"] is False
+    assert result["checks"]["policy_output_matches_baseline"] is False
+
+
+def test_e2e_validator_rejects_raw_subscriber_id_in_reply():
+    case, calls, outputs = _valid_e2e_fixture()
+    result = evaluation.validate_e2e_result(case, calls, outputs, "Subscriber SUB-POST-101 has been escalated.")
+    assert result["passed"] is False
+    assert result["checks"]["no_raw_subscriber_id_in_reply"] is False
