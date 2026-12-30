@@ -37,7 +37,7 @@ TRACK A: IMPLEMENTED LOCAL POC                     | TRACK B: CONCEPTUAL ENTERPR
 [4. INSIGHTS, OBSERVABILITY & CLOSED-LOOP EVAL]   | [4. CX INSIGHTS & CONTINUOUS LEARNING]
 • Prometheus /metrics + Built-in /insights UI +   | • GECX Conversational Insights + BigQuery
   exportable Grafana JSON dashboard               | • 5% Baseline + 100% Exception Log Sampler
-• Tier-1 deterministic policy baseline + Tier-2 Gemini judge | • Weekly CX Ops Human SME Review Queue
+• Tier-1 deterministic policy baseline + Tier-2 Gemini judge (when credentials are configured) | • Weekly CX Ops Human SME Review Queue
 • Live exception hook auto-harvests PII-scrubbed  | • CI/CD Eval Gate & 10% Canary Rollout
   edge cases into evals/golden_dataset.json       |
 ====================================================================================================
