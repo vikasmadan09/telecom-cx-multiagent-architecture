@@ -10,7 +10,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(me
 logger = logging.getLogger("telecom-fastmcp")
 
 BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("/")
-# Demo fallback JWT; in multi-tenant production, forward the per-request caller Bearer JWT.
+# Shared local-demo service token; this is not JWT validation or end-user identity propagation.
 DEMO_USER_JWT = f"Bearer {os.getenv('TELECOM_DEMO_BEARER_TOKEN', 'local-demo-token')}"
 
 mcp = FastMCP(name="Telecom-OSS-BSS-MCP-Gateway")
