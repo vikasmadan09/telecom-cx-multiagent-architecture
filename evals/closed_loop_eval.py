@@ -103,58 +103,76 @@ def _find_tool_response(tool_outputs: list[dict], tool_name: str) -> dict | None
 
 
 def validate_e2e_result(case: dict, tool_calls: list[dict], tool_outputs: list[dict], final_text: str) -> dict:
-    """Validate ordered orchestration, tool arguments, business outputs, and reply hygiene."""
-    called = [item.get("name") for item in tool_calls]
+    """Validate exact tool orchestration, arguments, outcomes, and reply hygiene."""
     expected_tools = case["expected_tools"]
-    iterator = iter(called)
-    order_ok = all(name in iterator for name in expected_tools)
+    called = [item.get("name") for item in tool_calls]
+    tool_order_ok = called == expected_tools
+
+    output_names = [item.get("name") for item in tool_outputs]
+    outputs_exactly_once = output_names == expected_tools
     output_by_name = {
         item.get("name"): item.get("response")
         for item in tool_outputs
         if isinstance(item.get("response"), dict)
     }
-    outputs_present = all(name in output_by_name for name in expected_tools)
+    outputs_present = outputs_exactly_once and all(
+        name in output_by_name for name in expected_tools
+    )
+
     input_payload = case.get("input_payload") or {
         "subscriber_id": case["subscriber_id"],
         "sector_id": case["sector_id"],
         "disputed_amount_inr": case.get("disputed_amount_inr", 0.0),
     }
     arg_checks = {}
-    for tool_name, expected_args in (
-        ("diagnose_tower_anomaly", {"sector_id": input_payload["sector_id"]}),
-        ("evaluate_sla_rebate", {
+    expected_call_args = {
+        "diagnose_tower_anomaly": {"sector_id": input_payload["sector_id"]},
+        "evaluate_sla_rebate": {
             "subscriber_id": input_payload["subscriber_id"],
             "sector_id": input_payload["sector_id"],
             "disputed_amount_inr": input_payload.get("disputed_amount_inr", 0.0),
-        }),
-    ):
+        },
+    }
+    for tool_name, expected_args in expected_call_args.items():
+        if tool_name not in expected_tools:
+            continue
         calls = [item for item in tool_calls if item.get("name") == tool_name]
-        arg_checks[tool_name] = bool(calls) and all(
-            all(call.get("args", {}).get(key) == value for key, value in expected_args.items())
-            for call in calls
+        arg_checks[tool_name] = len(calls) == 1 and all(
+            calls[0].get("args", {}).get(key) == value
+            for key, value in expected_args.items()
         )
+
     diagnosis = output_by_name.get("diagnose_tower_anomaly")
     diagnosis_valid = bool(
-        isinstance(diagnosis, dict)
+        "diagnose_tower_anomaly" in expected_tools
+        and isinstance(diagnosis, dict)
         and diagnosis.get("tool_status") == "SUCCESS"
         and diagnosis.get("sector_id") == input_payload["sector_id"]
         and diagnosis.get("tower_id")
         and diagnosis.get("root_cause")
         and isinstance(diagnosis.get("outage_hours"), (int, float))
+        and not isinstance(diagnosis.get("outage_hours"), bool)
     )
+
     decision = output_by_name.get("evaluate_sla_rebate")
     expected = case["expected_output"]
     decision_mismatches = {}
-    if not isinstance(decision, dict) or decision.get("tool_status") != "SUCCESS" or not decision.get("business_decision_completed"):
+    if (
+        "evaluate_sla_rebate" not in expected_tools
+        or not isinstance(decision, dict)
+        or decision.get("tool_status") != "SUCCESS"
+        or decision.get("business_decision_completed") is not True
+    ):
         decision_mismatches["evaluate_sla_rebate"] = "missing, failed, or incomplete business decision"
     else:
         for key, expected_value in expected.items():
             if decision.get(key) != expected_value:
                 decision_mismatches[key] = {"expected": expected_value, "actual": decision.get(key)}
-    noc_valid = True
-    noc_result = None
-    if "create_noc_escalation_ticket" in expected_tools:
-        noc_result = output_by_name.get("create_noc_escalation_ticket")
+
+    noc_expected = "create_noc_escalation_ticket" in expected_tools
+    noc_result = output_by_name.get("create_noc_escalation_ticket")
+    noc_calls = [item for item in tool_calls if item.get("name") == "create_noc_escalation_ticket"]
+    if noc_expected:
         noc_valid = bool(
             isinstance(noc_result, dict)
             and noc_result.get("tool_status") == "SUCCESS"
@@ -163,28 +181,29 @@ def validate_e2e_result(case: dict, tool_calls: list[dict], tool_outputs: list[d
             and noc_result.get("status") == "OPEN"
             and noc_result.get("assigned_queue")
         )
-        noc_calls = [item for item in tool_calls if item.get("name") == "create_noc_escalation_ticket"]
-        arg_checks["create_noc_escalation_ticket"] = bool(noc_calls) and all(
-            item.get("args", {}).get("sector_id") == input_payload["sector_id"]
-            and item.get("args", {}).get("tower_id") == (diagnosis or {}).get("tower_id")
-            for item in noc_calls
+        arg_checks["create_noc_escalation_ticket"] = len(noc_calls) == 1 and bool(
+            noc_calls[0].get("args", {}).get("sector_id") == input_payload["sector_id"]
+            and noc_calls[0].get("args", {}).get("tower_id") == (diagnosis or {}).get("tower_id")
         )
+    else:
+        noc_valid = not noc_calls and "create_noc_escalation_ticket" not in output_names
+
     reply_present = bool(final_text and final_text.strip())
-    raw_pii_leaked = input_payload["subscriber_id"] in final_text
-    all_args_valid = all(arg_checks.values())
+    raw_pii_leaked = bool(input_payload.get("subscriber_id")) and input_payload["subscriber_id"] in final_text
+    all_args_valid = all(arg_checks.values()) if arg_checks else False
     passed = (
-        order_ok and outputs_present and all_args_valid and diagnosis_valid
+        tool_order_ok and outputs_present and all_args_valid and diagnosis_valid
         and not decision_mismatches and noc_valid and reply_present and not raw_pii_leaked
     )
     return {
         "passed": passed,
         "checks": {
-            "tool_order": order_ok,
-            "tool_outputs_present": outputs_present,
+            "exact_tool_sequence": tool_order_ok,
+            "exactly_one_output_per_expected_tool": outputs_present,
             "tool_arguments_match_case": all_args_valid,
             "diagnosis_grounded_in_tool_output": diagnosis_valid,
             "policy_output_matches_baseline": not decision_mismatches,
-            "noc_ticket_confirmed": noc_valid,
+            "noc_ticket_confirmed_or_not_invoked": noc_valid,
             "reply_present": reply_present,
             "no_raw_subscriber_id_in_reply": not raw_pii_leaked,
         },
