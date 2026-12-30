@@ -303,11 +303,7 @@ def evaluate_sla_rebate(
     authorization: Optional[str] = Header(default=None),
 ):
     """Evaluate the synthetic demo policy; this endpoint does not connect to billing systems."""
-    if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(status_code=401, detail="Missing Bearer token.")
-    supplied_token = authorization.removeprefix("Bearer ").strip()
-    if not hmac.compare_digest(supplied_token, DEMO_AUTH_TOKEN):
-        raise HTTPException(status_code=401, detail="Invalid demo service token.")
+    require_demo_service_token(authorization)
 
     clean_sub = req.subscriber_id.strip().upper()
     clean_sector = req.sector_id.strip().upper()
@@ -401,7 +397,7 @@ def create_noc_ticket(
                 req.sector_id.strip().upper(),
                 req.tower_id.strip().upper(),
                 req.severity,
-                req.scrub_runtime_text(summary.strip()),
+                scrub_runtime_text(req.summary.strip()),
                 "OPEN",
                 queue,
                 MTTR_TARGET_HOURS,
