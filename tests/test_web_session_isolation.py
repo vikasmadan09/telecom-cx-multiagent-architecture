@@ -1,3 +1,4 @@
+import asyncio
 import json
 
 from web_app import (
@@ -6,6 +7,7 @@ from web_app import (
     _visitor_cookie_value,
     _rewrite_user_path,
     _rewrite_run_body,
+    VisitorSessionIsolationMiddleware,
 )
 
 
@@ -84,3 +86,87 @@ def test_run_body_rewrites_legacy_user_id_alias():
 
     assert rewritten["user_id"] == visitor_id
     assert rewritten["userId"] == visitor_id
+
+
+def _run_asgi_request(middleware, path, cookie=None, method="GET", body=b""):
+    captured = {}
+
+    async def app(scope, receive, send):
+        captured["path"] = scope["path"]
+        captured["body"] = b""
+        while True:
+            message = await receive()
+            if message["type"] == "http.request":
+                captured["body"] += message.get("body", b"")
+                if not message.get("more_body", False):
+                    break
+        await send({"type": "http.response.start", "status": 200, "headers": []})
+        await send({"type": "http.response.body", "body": b"ok"})
+
+    middleware_app = middleware(app)
+    headers = []
+    if cookie:
+        headers.append((b"cookie", cookie.encode("latin-1")))
+    messages = [{"type": "http.request", "body": body, "more_body": False}]
+
+    async def receive():
+        if messages:
+            return messages.pop(0)
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            captured["response_headers"] = message.get("headers", [])
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": path,
+        "raw_path": path.encode(),
+        "query_string": b"",
+        "headers": headers,
+        "server": ("testserver", 80),
+        "client": ("127.0.0.1", 12345),
+    }
+    asyncio.run(middleware_app(scope, receive, send))
+    return captured
+
+
+def test_two_browser_cookies_are_isolated_at_asgi_boundary():
+    visitor_a = "a" * 32
+    visitor_b = "b" * 32
+
+    result_a = _run_asgi_request(
+        VisitorSessionIsolationMiddleware,
+        "/apps/telecom_agent/users/attacker/sessions",
+        cookie=f"{COOKIE_NAME}={visitor_a}",
+    )
+    result_b = _run_asgi_request(
+        VisitorSessionIsolationMiddleware,
+        "/apps/telecom_agent/users/attacker/sessions",
+        cookie=f"{COOKIE_NAME}={visitor_b}",
+    )
+
+    assert result_a["path"] == f"/apps/telecom_agent/users/{visitor_a}/sessions"
+    assert result_b["path"] == f"/apps/telecom_agent/users/{visitor_b}/sessions"
+    assert result_a["path"] != result_b["path"]
+
+
+def test_run_request_is_bound_to_each_browser_cookie():
+    visitor_a = "a" * 32
+    visitor_b = "b" * 32
+    body = b'{"app_name":"telecom_agent","user_id":"attacker","session_id":"same"}'
+
+    result_a = _run_asgi_request(
+        VisitorSessionIsolationMiddleware, "/run", f"{COOKIE_NAME}={visitor_a}", "POST", body
+    )
+    result_b = _run_asgi_request(
+        VisitorSessionIsolationMiddleware, "/run", f"{COOKIE_NAME}={visitor_b}", "POST", body
+    )
+
+    assert json.loads(result_a["body"])["user_id"] == visitor_a
+    assert json.loads(result_b["body"])["user_id"] == visitor_b
+    assert result_a["body"] != result_b["body"]
