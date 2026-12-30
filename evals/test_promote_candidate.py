@@ -100,13 +100,32 @@ def test_approved_candidate_is_promoted_with_audit_trail(promotion_files):
     assert stored_candidate["review"]["review_note"].startswith("Verified")
 
 
-def test_candidate_cannot_be_promoted_twice(promotion_files):
-    golden_path, _, _, _ = promotion_files
-    _promote(promotion_files)
-    before = golden_path.read_text(encoding="utf-8")
-    with pytest.raises(promotion.PromotionError, match="not pending"):
-        _promote(promotion_files)
-    assert golden_path.read_text(encoding="utf-8") == before
+def test_candidate_promotion_retry_is_idempotent(promotion_files):
+    golden_path, candidates_path, _, _ = promotion_files
+    first = _promote(promotion_files)
+    before = json.loads(golden_path.read_text(encoding="utf-8"))
+
+    # Simulate a crash after the golden dataset write but before candidate status update.
+    records = [
+        json.loads(line)
+        for line in candidates_path.read_text(encoding="utf-8").splitlines()
+    ]
+    records[0]["review_status"] = "PENDING_REVIEW"
+    records[0].pop("review", None)
+    candidates_path.write_text(
+        "".join(json.dumps(item) + "\\n" for item in records),
+        encoding="utf-8",
+    )
+
+    retry = _promote(promotion_files)
+    after = json.loads(golden_path.read_text(encoding="utf-8"))
+    stored_candidate = json.loads(
+        candidates_path.read_text(encoding="utf-8").splitlines()[0]
+    )
+
+    assert retry == first
+    assert len(after["cases"]) == len(before["cases"])
+    assert stored_candidate["review_status"] == "PROMOTED"
 
 
 def test_unknown_candidate_is_rejected(promotion_files):
