@@ -86,11 +86,18 @@ def evaluate_demo_policy(
         )
 
     raw_rebate = round((monthly_rental_inr / 30.0) * eligible_days, 2)
-    rebate_inr = min(raw_rebate, AUTO_APPROVAL_CAP_INR)
+    if raw_rebate > AUTO_APPROVAL_CAP_INR:
+        return PolicyDecision(
+            "ESCALATED_B2B_MSA_HANDOFF", plan_type, 0,
+            f"NONE (Calculated rebate INR {raw_rebate:.2f} exceeds demo approval cap INR {AUTO_APPROVAL_CAP_INR:.0f})",
+            True,
+            "Calculated rebate exceeds the demo auto-approval ceiling; no rebate is recorded "
+            "and human review is required.",
+        )
     return PolicyDecision(
         "APPROVED_NEXT_BILL_REBATE", plan_type, eligible_days,
-        f"INR {rebate_inr:.2f} Proportional Rental Rebate on Next Monthly Bill",
-        raw_rebate > AUTO_APPROVAL_CAP_INR,
-        f"Demo policy calculated INR {rebate_inr:.2f} next-bill rebate for "
+        f"INR {raw_rebate:.2f} Proportional Rental Rebate on Next Monthly Bill",
+        False,
+        f"Demo policy calculated INR {raw_rebate:.2f} next-bill rebate for "
         f"{eligible_days} billable day(s).",
     )
