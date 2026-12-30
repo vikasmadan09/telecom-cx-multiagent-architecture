@@ -82,6 +82,7 @@
           {
             "type": "object",
             "required": [
+              "tool_status",
               "sector_id",
               "tower_id",
               "business_status",
@@ -235,6 +236,7 @@
           {
             "type": "object",
             "required": [
+              "tool_status",
               "decision_status",
               "plan_type",
               "eligible_days",
@@ -375,6 +377,7 @@
           {
             "type": "object",
             "required": [
+              "tool_status",
               "ticket_id",
               "status",
               "assigned_queue",
