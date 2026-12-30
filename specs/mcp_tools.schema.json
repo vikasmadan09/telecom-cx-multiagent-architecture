@@ -19,18 +19,6 @@
       },
       "outputSchema": {
         "type": "object",
-        "required": [
-          "sector_id",
-          "tower_id",
-          "business_status",
-          "latency_ms",
-          "uplink_packet_drop_pct",
-          "prb_utilization_pct",
-          "outage_hours",
-          "is_trai_sno",
-          "root_cause",
-          "trai_benchmarks_breached"
-        ],
         "properties": {
           "sector_id": {
             "type": "string"
@@ -106,6 +94,47 @@
               "trai_benchmarks_breached"
             ],
             "properties": {
+              "sector_id": {
+                "type": "string"
+              },
+              "tower_id": {
+                "type": "string"
+              },
+              "business_status": {
+                "type": "string"
+              },
+              "latency_ms": {
+                "type": "number"
+              },
+              "uplink_packet_drop_pct": {
+                "type": "number"
+              },
+              "prb_utilization_pct": {
+                "type": "number"
+              },
+              "outage_hours": {
+                "type": "number"
+              },
+              "is_trai_sno": {
+                "type": "boolean"
+              },
+              "root_cause": {
+                "type": "string"
+              },
+              "trai_benchmarks_breached": {
+                "type": "object",
+                "properties": {
+                  "latency_over_50ms": {
+                    "type": "boolean"
+                  },
+                  "uplink_drop_over_2pct": {
+                    "type": "boolean"
+                  },
+                  "prb_load_over_90pct": {
+                    "type": "boolean"
+                  }
+                }
+              },
               "tool_status": {
                 "const": "SUCCESS"
               }
@@ -121,6 +150,18 @@
             "properties": {
               "tool_status": {
                 "const": "ERROR"
+              },
+              "error_type": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "http_status": {
+                "type": "integer"
+              },
+              "human_action_required": {
+                "type": "boolean"
               }
             }
           }
@@ -151,14 +192,6 @@
       },
       "outputSchema": {
         "type": "object",
-        "required": [
-          "decision_status",
-          "plan_type",
-          "eligible_days",
-          "compensation_granted",
-          "escalation_required",
-          "policy_reason"
-        ],
         "properties": {
           "decision_status": {
             "type": "string"
@@ -210,6 +243,24 @@
               "policy_reason"
             ],
             "properties": {
+              "decision_status": {
+                "type": "string"
+              },
+              "plan_type": {
+                "type": "string"
+              },
+              "eligible_days": {
+                "type": "integer"
+              },
+              "compensation_granted": {
+                "type": "string"
+              },
+              "escalation_required": {
+                "type": "boolean"
+              },
+              "policy_reason": {
+                "type": "string"
+              },
               "tool_status": {
                 "const": "SUCCESS"
               }
@@ -225,6 +276,21 @@
             "properties": {
               "tool_status": {
                 "const": "ERROR"
+              },
+              "error_type": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "http_status": {
+                "type": "integer"
+              },
+              "human_action_required": {
+                "type": "boolean"
+              },
+              "business_decision_completed": {
+                "type": "boolean"
               }
             }
           }
@@ -264,12 +330,6 @@
       },
       "outputSchema": {
         "type": "object",
-        "required": [
-          "ticket_id",
-          "status",
-          "assigned_queue",
-          "mttr_target_hours"
-        ],
         "properties": {
           "ticket_id": {
             "type": "string"
@@ -321,6 +381,18 @@
               "mttr_target_hours"
             ],
             "properties": {
+              "ticket_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "assigned_queue": {
+                "type": "string"
+              },
+              "mttr_target_hours": {
+                "type": "integer"
+              },
               "tool_status": {
                 "const": "SUCCESS"
               }
@@ -339,6 +411,29 @@
             "properties": {
               "tool_status": {
                 "const": "ERROR"
+              },
+              "error_type": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "ticket_outcome": {
+                "type": "string",
+                "enum": [
+                  "CONFIRMED",
+                  "REJECTED",
+                  "UNKNOWN"
+                ]
+              },
+              "ticket_created": {
+                "type": "boolean"
+              },
+              "human_action_required": {
+                "type": "boolean"
+              },
+              "http_status": {
+                "type": "integer"
               }
             }
           }
