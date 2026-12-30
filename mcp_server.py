@@ -139,7 +139,7 @@ async def create_noc_escalation_ticket(
         if resp.status_code >= 400:
             return {"tool_status": "ERROR", "error_type": "NOC_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "ticket_created": False, "human_action_required": True, "message": _extract_error_detail(resp)}
         result = resp.json()
-        result["status"] = "SUCCESS"
+        result["tool_status"] = "SUCCESS"
         result["ticket_created"] = True
         return result
     except httpx.RequestError as exc:
