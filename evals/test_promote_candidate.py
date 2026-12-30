@@ -113,7 +113,7 @@ def test_candidate_promotion_retry_is_idempotent(promotion_files):
     records[0]["review_status"] = "PENDING_REVIEW"
     records[0].pop("review", None)
     candidates_path.write_text(
-        "".join(json.dumps(item) + "\\n" for item in records),
+        "".join(json.dumps(item) + "\n" for item in records),
         encoding="utf-8",
     )
 
