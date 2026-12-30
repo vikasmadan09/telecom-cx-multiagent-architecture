@@ -2,7 +2,7 @@
 
 ## 1. Executive Summary
 
-A **brownfield** multi-agent conversational architecture that wraps an Agentic AI layer around existing telecom **Operations Support Systems (OSS)** and **Business Support Systems (BSS)** without replacing legacy databases. It diagnoses real-time 5G/Fiber anomalies, enforces **TRAI Quality of Service (QoS) 2024 & 2026 Amendment** statutory rules (`>4h` Significant Network Outage tracking & `>24h` proportional bill rebate / validity extension math), generates PII-masked human Agent Assist handoffs, and runs a live closed-loop evaluation pipeline.
+A portfolio reference architecture demonstrating an Agentic AI layer around synthetic telecom **Operations Support Systems (OSS)** and **Business Support Systems (BSS)**. Track A implements an ADK supervisor with three domain agents, FastMCP tools, FastAPI APIs, a deterministic simulated policy engine, SQLite demo ledger, human escalation, and evaluation controls. It is not connected to operator systems and does not determine statutory subscriber entitlements.
 
 ---
 
@@ -26,7 +26,7 @@ TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO) | TRACK B: ENTERPRISE GECX ADO
 [2. TOOL & LEGACY INTEGRATION GATEWAY]            | [2. SHARED MCP & ENTERPRISE API LAYER]
 • Streamable HTTP FastMCP Server (:8001)          | • Identical FastMCP Server & OpenAPI Specs
 • Strips verbose gNodeB RF logs (~45% token save) | • GKE / Cloud Run Pods (Zero-Trust K8s
-• Bearer JWT pass-through & MSISDN PII masking    |   NetworkPolicy: Default-Deny Egress)
+• Shared local-demo service token & PII masking    |   NetworkPolicy: Default-Deny Egress)
 • FastAPI OSS/BSS/NOC + SQLite Ledger (:8000)     | • Cloud SQL PostgreSQL (ACID Billing Ledger)
                                                   |
 [3. AGENT ASSIST & HUMAN ESCALATION]              | [3. GECX AGENT ASSIST DESKTOP OVERLAY]
@@ -48,23 +48,23 @@ TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO) | TRACK B: ENTERPRISE GECX ADO
 ## 3. Closed-Loop Evaluation & Continuous Learning Pipeline
 
 1. **Exception-Based Log Harvesting (Implemented Live in `backend.py` & `closed_loop_eval.py`):**
-   - Automatically scrubs subscriber IDs (`SUB-***-101`) and captures **100% of guardrail cap blocks (`>INR 500`), human escalations (`CRITICAL_HARDWARE_FAULT` / B2B), and policy boundary cases (`4–24h` SNO)** into `evals/golden_dataset.json`.
+   - Runtime observations are written to `runtime_observations.jsonl`; deterministic evaluation findings are written to `harvested_candidates.jsonl`. Neither file changes the curated golden baseline. Candidate promotion requires an explicitly approved, separately authored schema-v2 test case.
    - *Enterprise GECX Extension (Track B):* Adds a **5% random sampler** across healthy voice/chat calls in BigQuery and captures explicit customer thumbs-down signals from the channel UI.
 2. **Tiered Cost-Optimized Evaluation (Implemented in `evals/closed_loop_eval.py`):**
    - **Tier 1 (100% Automated Runs — Zero LLM Cost):** Deterministic Python/JSON assertions verifying SDD acceptance specs (`SPEC-01` through `SPEC-05`), HTTP `409` idempotency, and `INR 500` financial caps.
-   - **Tier 2 (Sampled / Anomalous Traces — Low Cost):** Lightweight **`gemini-3.5-flash-lite` LLM-as-a-Judge** scoring groundedness and TRAI regulatory adherence (`1–5` rubric).
+   - **Tier 2 (Sampled / Anomalous Traces — Low Cost):** Lightweight **Gemini LLM-as-a-Judge** scoring evidence groundedness against the supplied simulated-policy trace (`1–5` rubric). It is not a legal or regulatory auditor.
    - **Tier 3 (Human-in-the-Loop — Enterprise GECX Blueprint):** Weekly CX Operations review of flagged edge cases before promoting new regression scenarios to CI/CD.
 
 ---
 
 ## 4. Non-Functional Requirements (NFRs) & TRAI QoS Governance
 
-### Enforced in Deployed Application (Track A)
-- **Regulatory Compliance (TRAI QoS 2024 & 2026 Amendment):**
-  - `> 4.0 hrs` continuous outage = **Significant Network Outage (SNO)** → triggers priority NOC ticket (`10-hr MTTR` wireline benchmark) without premature retail rebates.
-  - `> 24.0 hrs` continuous outage (`> 12 hrs` in a calendar day = `1 full day`) → triggers proportional next-month bill rebate (Postpaid) or equal plan validity extension (Prepaid), never cash.
-  - Telemetry anomaly thresholds enforced in OSS diagnostics: `Latency <= 50 ms`, `Uplink Packet Drop <= 2%`, `5G PRB Utilization <= 90%`.
-- **Zero-Trust Security & Financial Guardrails:** Bearer JWT authorization required on BSS endpoints; MSISDNs/subscriber IDs masked in logs and `/insights`; deterministic `INR 500` auto-approval ceiling; SQLite `UNIQUE(subscriber_id, sector_id, claim_date)` idempotency lock (`HTTP 409`).
+### Simulated policy and security boundaries (Track A)
+- The local policy profile uses synthetic thresholds and a fixed set of sector/subscriber fixtures. It is not a legal rules engine and does not implement district/LSA aggregation, affected-subscriber determination, calendar-day outage segmentation, force-majeure exclusions, or statutory reporting.
+- The `INR 500` ceiling is a demo control, not a TRAI-mandated threshold.
+- Telemetry KPI values are seeded examples; they are not live measurements or a complete QoS compliance calculation.
+- See [Regulatory Scope](REGULATORY_SCOPE.md) before interpreting the scenarios.
+- **Zero-Trust Security & Financial Guardrails:** A shared static local-demo Bearer token is checked on BSS/NOC writes; it is not JWT validation or end-user authentication; MSISDNs/subscriber IDs masked in logs and `/insights`; deterministic `INR 500` auto-approval ceiling; SQLite `UNIQUE(subscriber_id, sector_id, claim_date)` idempotency lock (`HTTP 409`).
 
 ### Enterprise Telephony & Multi-Pod Benchmarks (Track B Blueprint)
 - **Voice Streaming Latency:** `< 800 ms` p95 target when integrated with Genesys/Avaya SIP trunks (Track A operates over asynchronous text chat).
