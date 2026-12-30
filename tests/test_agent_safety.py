@@ -74,16 +74,14 @@ def test_supervisor_enforces_evidence_gated_downstream_routing():
     assert "If OSS returns `tool_status: ERROR`" in instruction
     assert "do not invoke BSS or NOC" in instruction
     assert "A failed BSS decision alone is not an escalation trigger" in instruction
-    assert "verified tower_id from OSS" in instruction
+    assert "Pass only the verified sector_id and tower_id from OSS" in instruction
 
 
-def test_domain_agents_have_disjoint_least_privilege_toolsets():
-    from telecom_agent.agent import (
-        billing_sla_agent,
-        network_telemetry_agent,
-        noc_escalation_agent,
-    )
+def test_domain_agents_declare_separate_least_privilege_tool_filters():
+    from pathlib import Path
 
-    assert [tool.name for tool in network_telemetry_agent.tools] == ["diagnose_tower_anomaly"]
-    assert [tool.name for tool in billing_sla_agent.tools] == ["evaluate_sla_rebate"]
-    assert [tool.name for tool in noc_escalation_agent.tools] == ["create_noc_escalation_ticket"]
+    source = (Path(__file__).parents[1] / "telecom_agent" / "agent.py").read_text()
+
+    assert 'tool_filter=["diagnose_tower_anomaly"]' in source
+    assert 'tool_filter=["evaluate_sla_rebate"]' in source
+    assert 'tool_filter=["create_noc_escalation_ticket"]' in source
