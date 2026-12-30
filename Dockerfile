@@ -14,3 +14,7 @@ RUN chmod +x start.sh
 EXPOSE 7860
 
 CMD ["bash", "start.sh"]
+
+# Container health reports backend readiness; start.sh supervises all three processes.
+HEALTHCHECK --interval=30s --timeout=3s --start-period=10s --retries=3 \
+  CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=2)" || exit 1
