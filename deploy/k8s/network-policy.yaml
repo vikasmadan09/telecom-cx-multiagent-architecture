@@ -5,7 +5,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: isolate-oss-bss-backend
-  namespace: telecom-gecx-prod
+  namespace: telecom-gecx-reference
 spec:
   podSelector:
     matchLabels:
@@ -25,7 +25,7 @@ apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
   name: isolate-fastmcp-gateway
-  namespace: telecom-gecx-prod
+  namespace: telecom-gecx-reference
 spec:
   podSelector:
     matchLabels:
