@@ -100,7 +100,7 @@ def test_noc_success_confirms_ticket_created(monkeypatch):
 @pytest.mark.parametrize("tool_name,expected_error", [
     ("diagnose_tower_anomaly", "OSS_INVALID_RESPONSE"),
     ("evaluate_sla_rebate", "BSS_INVALID_RESPONSE"),
-    ("create_noc_escalation_ticket", "NOC_INVALID_RESPONSE"),
+    ("create_noc_escalation_ticket", "NOC_OUTCOME_UNKNOWN"),
 ])
 def test_invalid_json_from_backend_fails_closed(monkeypatch, tool_name, expected_error):
     response = FakeResponse(200, {})
@@ -139,9 +139,10 @@ def test_noc_missing_ticket_fields_fails_closed(monkeypatch):
     monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(201, {"ticket_id": "NOC-123", "status": "OPEN"})))
     result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
     assert result["tool_status"] == "ERROR"
-    assert result["error_type"] == "NOC_INVALID_RESPONSE"
+    assert result["error_type"] == "NOC_OUTCOME_UNKNOWN"
     assert result["ticket_created"] is False
     assert result["ticket_outcome"] == "UNKNOWN"
+    assert result["human_action_required"] is True
     assert result["retryable"] is False
 
 
