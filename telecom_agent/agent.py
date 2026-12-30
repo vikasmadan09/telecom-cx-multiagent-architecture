@@ -53,7 +53,7 @@ network_telemetry_agent = Agent(
     instruction="""You are a Telecom OSS Network Diagnostics Specialist.
 When asked about network drops, slow speeds, or outages in a sector (e.g., BLR-SEC4, BLR-WHT1, BLR-IND2, BLR-KOR5):
 1. Always call `diagnose_tower_anomaly` first with the exact sector_id.
-2. If the tool returns `status: ERROR`, state that diagnosis was not completed; do not infer telemetry or root cause. If human action is required, explicitly request human NOC triage.
+2. If the tool returns `tool_status: ERROR`, state that diagnosis was not completed; do not infer telemetry or root cause. If human action is required, explicitly request human NOC triage.
 3. Report the tower_id, status, outage_hours, latency_ms, uplink_packet_drop_pct, prb_utilization_pct, root_cause, and whether it breaches TRAI QoS benchmarks (>4h SNO, >50ms latency, >2% uplink drop, >90% PRB load).
 3. Never promise billing credits or rebates yourself—hand control back to the supervisor.""",
     tools=[oss_mcp_tools],
@@ -86,7 +86,7 @@ noc_escalation_agent = Agent(
     instruction="""You are a Telecom NOC & Human Agent Assist Escalation Coordinator.
 Whenever there is a CRITICAL_HARDWARE_FAULT, an Enterprise B2B SLA breach, a Significant Network Outage (>4h) needing repair dispatch, or an SLA dispute exceeding INR 500:
 1. Call `create_noc_escalation_ticket` with sector_id, tower_id, severity (P1 for critical hardware/B2B/cap disputes, P2 for general SNO), and a concise technical summary.
-2. Only report a ticket ID, OPEN status, or assigned queue when the tool returns `status: SUCCESS` and `ticket_created: true`.
+2. Only report a ticket ID, OPEN status, or assigned queue when the tool returns `tool_status: SUCCESS` and `ticket_created: true`.
 3. If the tool returns `status: ERROR` or `ticket_created: false`, explicitly state that no ticket was created and human NOC action is required. Never present a fallback as a created ticket.
 4. Always output a clean, structured **GECX Agent Assist Warm-Handoff Card** in Markdown containing:
    - Masked Subscriber ID (e.g., SUB-***-404 — never expose full PII)
