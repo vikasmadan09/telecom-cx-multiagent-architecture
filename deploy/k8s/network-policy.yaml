@@ -1,6 +1,6 @@
-# Zero-Trust Kubernetes NetworkPolicy (Enforces Track B HLD Isolation):
-# 1. oss-bss-backend ONLY accepts traffic from fastmcp-gateway (:8000)
-# 2. fastmcp-gateway ONLY accepts traffic from adk-orchestrator (:8001)
+# Ingress segmentation reference policies (not a complete zero-trust posture).
+# Egress remains unrestricted. ADK is allowed to call backend /insights through
+# the proxy in web_app.py; BSS/NOC writes still require the configured demo token.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -17,6 +17,9 @@ spec:
         - podSelector:
             matchLabels:
               app: fastmcp-gateway
+        - podSelector:
+            matchLabels:
+              app: adk-orchestrator
       ports:
         - protocol: TCP
           port: 8000
