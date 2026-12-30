@@ -1,4 +1,5 @@
 import logging
+from contextlib import asynccontextmanager
 import os
 import re
 from typing import Literal, Optional
@@ -13,17 +14,37 @@ BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("
 # Shared local-demo service token; this is not JWT validation or end-user identity propagation.
 DEMO_USER_JWT = f"Bearer {os.getenv('TELECOM_DEMO_BEARER_TOKEN', 'local-demo-token')}"
 
-mcp = FastMCP(name="Telecom-OSS-BSS-MCP-Gateway")
-
 _http_client: Optional[httpx.AsyncClient] = None
 
 
+@asynccontextmanager
+async def _gateway_lifespan(server):
+    """Close the shared backend HTTP client when the MCP server shuts down."""
+    try:
+        yield {}
+    finally:
+        await _close_http_client()
+
+
+mcp = FastMCP(name="Telecom-OSS-BSS-MCP-Gateway", lifespan=_gateway_lifespan)
+
+
 def _get_http_client() -> httpx.AsyncClient:
-    """Return a shared async HTTP client for connection pooling."""
+    """Return a shared async HTTP client with bounded connection and request timeouts."""
     global _http_client
     if _http_client is None or _http_client.is_closed:
-        _http_client = httpx.AsyncClient(timeout=5.0)
+        timeout = httpx.Timeout(connect=2.0, read=5.0, write=5.0, pool=2.0)
+        limits = httpx.Limits(max_connections=50, max_keepalive_connections=20)
+        _http_client = httpx.AsyncClient(timeout=timeout, limits=limits)
     return _http_client
+
+
+async def _close_http_client() -> None:
+    """Close and clear the shared client; safe to call more than once."""
+    global _http_client
+    client, _http_client = _http_client, None
+    if client is not None and not client.is_closed:
+        await client.aclose()
 
 
 def _extract_error_detail(resp: httpx.Response) -> str:
