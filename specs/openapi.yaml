@@ -47,7 +47,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SlaRebateResponse"
         "400":
-          description: Subscriber is not registered in the requested sector
+          description: Subscriber is registered in a different sector
         "401":
           description: Missing or invalid local-demo service token (not JWT validation)
         "404":
@@ -122,6 +122,7 @@ components:
           outage_hours,
           is_trai_sno,
           root_cause,
+          raw_rf_diagnostics,
         ]
       properties:
         sector_id: { type: string }
@@ -136,8 +137,9 @@ components:
         uplink_packet_drop_pct: { type: number }
         prb_utilization_pct: { type: number }
         outage_hours: { type: number }
-        is_trai_sno: { type: boolean }
+        is_trai_sno: { type: boolean, description: Demo outage indicator; not a statutory SNO determination }
         root_cause: { type: string }
+        raw_rf_diagnostics: { type: object, description: Synthetic verbose RF diagnostics returned by the backend }
         raw_rf_diagnostics: { type: object }
     SlaRebateRequest:
       type: object
