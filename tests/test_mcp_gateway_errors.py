@@ -138,3 +138,32 @@ def test_noc_missing_ticket_fields_fails_closed(monkeypatch):
     assert result["tool_status"] == "ERROR"
     assert result["error_type"] == "NOC_INVALID_RESPONSE"
     assert result["ticket_created"] is False
+
+
+@pytest.mark.parametrize("status_code", [401, 403, 409, 503])
+def test_bss_http_rejections_never_claim_a_business_decision(monkeypatch, status_code):
+    response = FakeResponse(status_code, {"detail": "backend rejected request"}, "backend rejected request")
+    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=response))
+
+    result = run(mcp_server.evaluate_sla_rebate("SUB-POST-101", "BLR-SEC4"))
+
+    assert result["tool_status"] == "ERROR"
+    assert result["error_type"] == "BSS_BACKEND_REJECTED_REQUEST"
+    assert result["http_status"] == status_code
+    assert result["business_decision_completed"] is False
+    assert result["retryable"] is (status_code >= 500)
+
+
+@pytest.mark.parametrize("status_code", [400, 401, 403, 409, 503])
+def test_noc_http_rejections_never_claim_a_ticket(monkeypatch, status_code):
+    response = FakeResponse(status_code, {"detail": "backend rejected request"}, "backend rejected request")
+    monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=response))
+
+    result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
+
+    assert result["tool_status"] == "ERROR"
+    assert result["error_type"] == "NOC_BACKEND_REJECTED_REQUEST"
+    assert result["http_status"] == status_code
+    assert result["ticket_created"] is False
+    assert result["human_action_required"] is True
+    assert result["retryable"] is (status_code >= 500)
