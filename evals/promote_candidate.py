@@ -92,11 +92,31 @@ def promote_candidate(
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as stream:
             json.dump(golden, stream, indent=2)
-            stream.write("\\n")
+            stream.write("\n")
         os.replace(temp_name, GOLDEN_DATASET_PATH)
     except Exception:
         if os.path.exists(temp_name):
             os.unlink(temp_name)
+        raise
+
+    # Mark the source candidate as promoted, preserving the original evidence and review trail.
+    for item in candidates:
+        if item.get("candidate_id") == candidate_id:
+            item["review_status"] = "PROMOTED"
+            item["review"] = promoted["review"]
+
+    fd, candidate_temp_name = tempfile.mkstemp(
+        prefix="harvested_candidates.", suffix=".tmp",
+        dir=str(HARVESTED_CANDIDATES_PATH.parent)
+    )
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            for item in candidates:
+                stream.write(json.dumps(item) + "\n")
+        os.replace(candidate_temp_name, HARVESTED_CANDIDATES_PATH)
+    except Exception:
+        if os.path.exists(candidate_temp_name):
+            os.unlink(candidate_temp_name)
         raise
 
     return promoted
