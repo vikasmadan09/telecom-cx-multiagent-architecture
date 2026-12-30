@@ -205,7 +205,7 @@ async def lifespan(_: FastAPI):
 
 
 app = FastAPI(
-    title="Telecom OSS/BSS & NOC Enterprise API (TRAI QoS 2024/2026 Compliant)",
+    title="Telecom OSS/BSS & NOC Demo API (Synthetic Policy)",
     version="3.0.0",
     lifespan=lifespan,
 )
@@ -385,6 +385,14 @@ def create_noc_ticket(
     authorization: Optional[str] = Header(default=None),
 ):
     require_demo_service_token(authorization)
+    clean_sector = req.sector_id.strip().upper()
+    clean_tower = req.tower_id.strip().upper()
+    with get_db() as conn:
+        tower = conn.execute(
+            "SELECT tower_id FROM towers WHERE sector_id = ?", (clean_sector,)
+        ).fetchone()
+    if not tower or tower["tower_id"] != clean_tower:
+        raise HTTPException(status_code=400, detail="Tower does not belong to the supplied sector.")
     inc_metric("telecom_noc_tickets_total")
     ticket_id = f"NOC-{uuid.uuid4().hex[:5].upper()}"
     queue = "TIER2-RAN-HARDWARE-BLR" if req.severity == "P1" else "NOC-TRANSPORT-OPS-BLR"
@@ -394,8 +402,8 @@ def create_noc_ticket(
             "INSERT INTO noc_tickets VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 ticket_id,
-                req.sector_id.strip().upper(),
-                req.tower_id.strip().upper(),
+                clean_sector,
+                clean_tower,
                 req.severity,
                 scrub_runtime_text(req.summary.strip()),
                 "OPEN",
