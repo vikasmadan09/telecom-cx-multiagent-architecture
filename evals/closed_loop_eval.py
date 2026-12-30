@@ -227,8 +227,7 @@ Trace to evaluate:
 
     cleaned = response_text.strip()
     if cleaned.startswith("```"):
-        cleaned = re.sub(r"^\`\`\`(?:json)?\\s*", "", cleaned)
-        cleaned = re.sub(r"\\s*\`\`\`$", "", cleaned).strip()
+        cleaned = cleaned.removeprefix("```json").removeprefix("```").removesuffix("```").strip()
 
     try:
         verdict = json.loads(cleaned)
