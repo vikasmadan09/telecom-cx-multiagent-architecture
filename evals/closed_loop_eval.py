@@ -18,7 +18,8 @@ load_dotenv()
 
 BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("/")
 AUTH_HEADERS = {"Authorization": "Bearer eval-runner-jwt-token"}
-GOLDEN_DATASET_PATH = Path("evals/golden_dataset.json")
+GOLDEN_DATASET_PATH = REPO_ROOT / "evals" / "golden_dataset.json"
+HARVESTED_CANDIDATES_PATH = REPO_ROOT / "evals" / "harvested_candidates.jsonl"
 
 
 def scrub_pii(text: str) -> str:
@@ -262,45 +263,67 @@ Trace to evaluate:
     }
 
 
-def harvest_to_golden_dataset(eval_results: list[dict], judge_verdict: dict) -> None:
-    """Closed-Loop Harvester: Captures failures, escalations, cap blocks, and low LLM-judge scores."""
-    existing = []
-    if GOLDEN_DATASET_PATH.exists():
-        try:
-            existing = json.loads(GOLDEN_DATASET_PATH.read_text())
-        except json.JSONDecodeError:
-            existing = []
+def harvest_to_candidates(eval_results: list[dict], judge_verdict: dict) -> int:
+    """Append deduplicated evaluation findings as pending candidates, never as golden cases."""
+    HARVESTED_CANDIDATES_PATH.parent.mkdir(parents=True, exist_ok=True)
+    existing_ids = set()
+    if HARVESTED_CANDIDATES_PATH.exists():
+        with HARVESTED_CANDIDATES_PATH.open("r", encoding="utf-8") as stream:
+            for line in stream:
+                if not line.strip():
+                    continue
+                try:
+                    record = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if record.get("candidate_id"):
+                    existing_ids.add(record["candidate_id"])
 
-    seen_keys = {(e.get("spec_id"), e.get("category")) for e in existing}
+    added = 0
+    with HARVESTED_CANDIDATES_PATH.open("a", encoding="utf-8") as stream:
+        for item in eval_results:
+            actual = item.get("actual", {})
+            status_val = actual.get("decision_status", "")
+            is_escalated = actual.get("escalation_required", False)
+            compensation = actual.get("compensation_granted", "")
+            is_cap_block = "Auto-Approval Cap" in compensation
 
-    for item in eval_results:
-        actual = item.get("actual", {})
-        status_val = actual.get("decision_status", "")
-        is_escalated = actual.get("escalation_required", False)
-        is_cap_block = "Auto-Approval Cap" in actual.get("compensation_granted", "")
-        is_low_judge = item["spec_id"] == "SPEC-05" and not judge_verdict.get("passed", False)
+            category = None
+            if not item.get("passed", False):
+                category = "FAILURE_REGRESSION"
+            elif is_cap_block:
+                category = "SECURITY_GUARDRAIL_BLOCK"
+            elif is_escalated:
+                category = "HUMAN_ESCALATION_EDGE_CASE"
+            elif status_val == "SNO_LOGGED_NO_REBATE_DUE":
+                category = "POLICY_BOUNDARY_EDGE_CASE"
 
-        category = None
-        if not item["passed"] or is_low_judge:
-            category = "FAILURE_REGRESSION"
-        elif is_cap_block:
-            category = "SECURITY_GUARDRAIL_BLOCK"
-        elif is_escalated:
-            category = "HUMAN_ESCALATION_EDGE_CASE"
-        elif status_val == "SNO_LOGGED_NO_REBATE_DUE":
-            category = "POLICY_BOUNDARY_EDGE_CASE"
+            if category is None:
+                continue
 
-        if category and (item["spec_id"], category) not in seen_keys:
-            existing.append({
+            candidate_id = f"{item.get('spec_id', 'UNKNOWN')}::{category}"
+            if candidate_id in existing_ids:
+                continue
+
+            candidate = {
+                "candidate_id": candidate_id,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
-                "spec_id": item["spec_id"],
+                "source": "TIER1_DETERMINISTIC_EVALUATION",
+                "spec_id": item.get("spec_id"),
                 "category": category,
-                "learned_rule": item["description"],
+                "review_status": "PENDING_REVIEW",
+                "learned_rule": item.get("description", ""),
                 "scrubbed_payload": json.loads(scrub_pii(json.dumps(actual))),
-            })
-            seen_keys.add((item["spec_id"], category))
+                "judge_verdict": {
+                    "status": judge_verdict.get("status", "unknown"),
+                    "passed": judge_verdict.get("passed", False),
+                },
+            }
+            stream.write(json.dumps(candidate) + "\n")
+            existing_ids.add(candidate_id)
+            added += 1
 
-    GOLDEN_DATASET_PATH.write_text(json.dumps(existing, indent=2))
+    return added
 
 
 if __name__ == "__main__":
@@ -339,9 +362,9 @@ if __name__ == "__main__":
     verdict = run_tier2_llm_judge(judge_target)
     print(verdict)
 
-    harvest_to_golden_dataset(t1_results, verdict)
+    harvested_count = harvest_to_candidates(t1_results, verdict)
     print(
-        f"\n=== Closed-Loop Complete: {len(json.loads(GOLDEN_DATASET_PATH.read_text()))} unique edge cases in {GOLDEN_DATASET_PATH} ==="
+        f"\n=== Closed-Loop Complete: {harvested_count} new review candidates in {HARVESTED_CANDIDATES_PATH} ==="
     )
     tier1_passed = all(item.get("passed", False) for item in t1_results)
     e2e_passed = all(item.get("passed", False) for item in all_eval_results[len(t1_results):])
