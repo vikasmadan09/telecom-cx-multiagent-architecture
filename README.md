@@ -1,7 +1,7 @@
 > **Quick Start:** Once the chat UI loads, type **`Hi`** (or paste any of the 5 test prompts listed below) and click the **Events / Trace** tab on the right to inspect live multi-agent delegation and `FastMCP` tool execution!
 
 # Telecom 5G Anomaly & Customer Experience Multi-Agent Architecture
-### Spec-Driven Reference Implementation (Google ADK + FastMCP + FastAPI + Prometheus) Mapped to Google Cloud GECX
+### Telecom CX Agentic Architecture POC (Google ADK + FastMCP + FastAPI) with a GECX Target Blueprint
 
 A portfolio reference implementation of a telecom customer-experience workflow using synthetic **Operations Support Systems (OSS)** and **Business Support Systems (BSS)** data. It demonstrates hierarchical Google ADK agents, a FastMCP tool gateway, deterministic demo-policy decisions, human escalation, and a governed evaluation lifecycle. It is not connected to live telecom systems and does not claim statutory compliance.
 
@@ -15,24 +15,24 @@ This repository implements **Track A**, a locally runnable ADK/FastMCP/FastAPI r
 ====================================================================================================
 TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO)       |   TRACK B: ENTERPRISE GECX ADOPTION BLUEPRINT
 ====================================================================================================
-[1. CONVERSATIONAL ORCHESTRATION]                  |   [1. CX AGENT STUDIO]
+[1. ADK MULTI-AGENT POC]                          |   [1. GECX TARGET: CX AGENT STUDIO]
  • Google ADK Supervisor Router                    |    • Root Generative Playbook (Triage & RAG)
  • Least-Privilege Domain Sub-Agents:              |    • Sub-Playbooks & Deterministic Flows:
    - network_telemetry_agent (OSS Read-Only)       |      - OTP, TRAI Rebate Math, Compliance
    - billing_sla_agent (BSS Policy Write)          |    • Vertex AI Search (GCS SOP Grounding)
    - noc_escalation_agent (Tier-2 Handoff)         |    • Model Armor & Cloud DLP (PII Masking)
                                                    |
-[2. TOOL & SECURITY GATEWAY]                       |   [2. ENTERPRISE INTEGRATION LAYER]
+[2. FASTMCP TOOL GATEWAY]                         |   [2. TARGET: ENTERPRISE INTEGRATION]
  • Streamable HTTP FastMCP Server (Port 8001)      |    • Apigee API Management + Cloud Run MCP
  • Strips noisy RF logs (~45% payload/token savings)       |    • Bearer JWT / IAM Token Propagation
- • Shared local-demo service token & PII masking    |    • GKE Zero-Trust NetworkPolicies
+ • Shared local-demo token (not JWT) & PII masking |    • GKE Zero-Trust NetworkPolicies
                                                    |
-[3. SYSTEMS OF RECORD & PERSISTENCE]               |   [3. TELECOM OSS / BSS & DATA BACKBONE]
+[3. SYNTHETIC OSS/BSS & SQLITE]                   |   [3. TARGET: TELECOM OSS/BSS DATA BACKBONE]
  • FastAPI Microservices + SQLite Ledger           |    • Cloud SQL PostgreSQL (ACID Billing Ledger)
  • Deterministic versioned simulated policy engine         |    • Memorystore Redis (Stateless Session State)
  • Idempotency Guardrail (HTTP 409)                |    • Legacy RAN Telemetry, CRM & NOC Queues
                                                    |
-[4. AGENT ASSIST & OBSERVABILITY]                  |   [4. AGENT ASSIST, INSIGHTS & EVALS]
+[4. AGENT ASSIST & EVALUATION POC]                |   [4. TARGET: AGENT ASSIST, INSIGHTS & EVALS]
  • Structured Agent Assist Markdown Warm-Handoff Card  |    • <agent-assist-ui-modules> + UI Connector
  • Prometheus /metrics, /insights UI & Grafana JSON    |    • GECX Conversational Insights + BigQuery
  • Tier-1 Deterministic + Tier-2 Gemini LLM Judge  |    • CX Agent Studio Golden Dataset CI/CD Gate
@@ -71,6 +71,10 @@ sequenceDiagram
 ```
 
 ---
+
+## Scope and Regulatory Boundary
+
+The policy engine is a synthetic portfolio policy, not a TRAI compliance implementation. See [Regulatory Scope](docs/REGULATORY_SCOPE.md) for official references, effective-date notes and explicit implementation gaps. The GECX column is a target architecture, not a deployed integration.
 
 ## Evaluation Governance
 
