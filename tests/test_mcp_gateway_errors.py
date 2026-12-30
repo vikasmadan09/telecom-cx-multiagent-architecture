@@ -178,3 +178,48 @@ def test_noc_http_rejections_never_claim_a_ticket(monkeypatch, status_code):
     else:
         assert result["ticket_outcome"] == "REJECTED"
         assert result["error_type"] == "NOC_BACKEND_REJECTED_REQUEST"
+
+
+
+def test_shared_http_client_has_bounded_timeouts_and_connection_limits(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_http_client", None)
+
+    client = mcp_server._get_http_client()
+
+    assert client.timeout.connect == 2.0
+    assert client.timeout.read == 5.0
+    assert client.timeout.write == 5.0
+    assert client.timeout.pool == 2.0
+    assert client._limits.max_connections == 50
+    assert client._limits.max_keepalive_connections == 20
+
+    run(mcp_server._close_http_client())
+
+
+def test_gateway_shutdown_closes_shared_http_client(monkeypatch):
+    class CloseTrackingClient:
+        is_closed = False
+
+        def __init__(self):
+            self.close_calls = 0
+
+        async def aclose(self):
+            self.close_calls += 1
+            self.is_closed = True
+
+    client = CloseTrackingClient()
+    monkeypatch.setattr(mcp_server, "_http_client", client)
+
+    run(mcp_server._close_http_client())
+
+    assert client.is_closed is True
+    assert client.close_calls == 1
+    assert mcp_server._http_client is None
+
+
+def test_gateway_shutdown_is_safe_when_client_is_absent(monkeypatch):
+    monkeypatch.setattr(mcp_server, "_http_client", None)
+
+    run(mcp_server._close_http_client())
+
+    assert mcp_server._http_client is None
