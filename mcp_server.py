@@ -11,7 +11,7 @@ logger = logging.getLogger("telecom-fastmcp")
 
 BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("/")
 # Demo fallback JWT; in multi-tenant production, forward the per-request caller Bearer JWT.
-DEMO_USER_JWT = os.getenv("SUBSCRIBER_BEARER_TOKEN", "Bearer sub-jwt-verified-session")
+DEMO_USER_JWT = f"Bearer {os.getenv('TELECOM_DEMO_BEARER_TOKEN', 'local-demo-token')}"
 
 mcp = FastMCP(name="Telecom-OSS-BSS-MCP-Gateway")
 
@@ -142,7 +142,7 @@ async def create_noc_escalation_ticket(
 
     client = _get_http_client()
     try:
-        resp = await client.post(f"{BACKEND_URL}/api/v1/noc/tickets", json=payload)
+        resp = await client.post(f"{BACKEND_URL}/api/v1/noc/tickets", json=payload, headers={"Authorization": DEMO_USER_JWT})
         if resp.status_code in (400, 422):
             return {"status": "ERROR", "message": _extract_error_detail(resp)}
         resp.raise_for_status()
