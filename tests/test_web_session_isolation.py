@@ -3,6 +3,7 @@ from web_app import (
     _extract_visitor_id,
     _visitor_cookie_value,
     _rewrite_user_path,
+    _rewrite_run_body,
 )
 
 
@@ -53,3 +54,31 @@ def test_non_user_path_is_unchanged():
     visitor_id = "a" * 32
 
     assert _rewrite_user_path("/run_sse", visitor_id) == "/run_sse"
+
+
+def test_run_body_forces_cookie_identity_when_user_id_is_spoofed():
+    visitor_id = "a" * 32
+    body = b'{"app_name":"telecom_agent","user_id":"attacker","session_id":"s1"}'
+
+    rewritten = json.loads(_rewrite_run_body(body, visitor_id))
+
+    assert rewritten["user_id"] == visitor_id
+
+
+def test_run_body_sets_cookie_identity_when_user_id_is_missing():
+    visitor_id = "b" * 32
+    body = b'{"app_name":"telecom_agent","session_id":"s1"}'
+
+    rewritten = json.loads(_rewrite_run_body(body, visitor_id))
+
+    assert rewritten["user_id"] == visitor_id
+
+
+def test_run_body_rewrites_legacy_user_id_alias():
+    visitor_id = "c" * 32
+    body = b'{"userId":"attacker","session_id":"s1"}'
+
+    rewritten = json.loads(_rewrite_run_body(body, visitor_id))
+
+    assert rewritten["user_id"] == visitor_id
+    assert rewritten["userId"] == visitor_id
