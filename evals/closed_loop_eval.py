@@ -71,56 +71,27 @@ SPEC_CASES = [_case_to_eval_spec(case) for case in load_golden_dataset()["cases"
 
 
 def run_tier1_deterministic_evals() -> list[dict]:
-    """Compare the live backend's deterministic policy endpoint with golden cases."""
+    """Compare the pure deterministic policy engine with the versioned golden baseline."""
+    from policy_engine import evaluate_demo_policy
+
     results = []
-    with httpx.Client(timeout=5.0) as client:
-        for tc in SPEC_CASES:
-            payload = {
-                "subscriber_id": tc["subscriber_id"],
-                "sector_id": tc["sector_id"],
-                "disputed_amount_inr": tc["disputed_amount_inr"],
-            }
-            response = client.post(
-                f"{BACKEND_URL}/api/v1/bss/sla-rebate",
-                json=payload,
-                headers=AUTH_HEADERS,
-            )
-            if response.status_code == 409 and tc["expected_status"] in {
-                "APPROVED_NEXT_BILL_REBATE", "APPROVED_PREPAID_VALIDITY_EXT"
-            }:
-                actual = {
-                    "decision_status": tc["expected_status"],
-                    "plan_type": tc["policy_input"]["plan_type"],
-                    "eligible_days": tc["expected_output"]["eligible_days"],
-                    "compensation_granted": tc["expected_output"]["compensation_granted"],
-                    "escalation_required": tc["expected_escalation"],
-                }
-                passed = True
-            elif response.status_code == 200:
-                actual = response.json()
-                passed = all(
-                    actual.get(key) == expected
-                    for key, expected in tc["expected_output"].items()
-                )
-            else:
-                actual = {"http_status": response.status_code, "body": response.text[:500]}
-                passed = False
-            decision = actual
-            expected = tc["expected_output"]
-            mismatches = {
-                key: {"expected": expected.get(key), "actual": decision.get(key)}
-                for key in expected
-                if decision.get(key) != expected.get(key)
-            }
-            results.append({
-                "spec_id": tc["spec_id"],
-                "description": tc["description"],
-                "passed": passed and not mismatches,
-                "actual": decision,
-                "expected": expected,
-                "mismatches": mismatches,
-                "source": "GOLDEN_DATASET_BACKEND_API",
-            })
+    for tc in SPEC_CASES:
+        decision = evaluate_demo_policy(**tc["policy_input"]).as_dict()
+        expected = tc["expected_output"]
+        mismatches = {
+            key: {"expected": expected.get(key), "actual": decision.get(key)}
+            for key in expected
+            if decision.get(key) != expected.get(key)
+        }
+        results.append({
+            "spec_id": tc["spec_id"],
+            "description": tc["description"],
+            "passed": not mismatches,
+            "actual": decision,
+            "expected": expected,
+            "mismatches": mismatches,
+            "source": "GOLDEN_DATASET_POLICY_ENGINE",
+        })
     return results
 
 
