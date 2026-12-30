@@ -3,13 +3,13 @@
 # Telecom 5G Anomaly & Customer Experience Multi-Agent Architecture
 ### Spec-Driven Reference Implementation (Google ADK + FastMCP + FastAPI + Prometheus) Mapped to Google Cloud GECX
 
-An enterprise-grade, contract-first multi-agent conversational architecture bridging telecom **Operations Support Systems (OSS)** and **Business Support Systems (BSS)**. It diagnoses real-time 5G/Fiber network anomalies, enforces deterministic **TRAI Quality of Service (QoS) 2024 & 2026 Amendment** SLA rules, generates PII-masked **Agent Assist Warm-Handoff** cards, and runs a tiered closed-loop evaluation pipeline.
+A portfolio reference implementation of a telecom customer-experience workflow using synthetic **Operations Support Systems (OSS)** and **Business Support Systems (BSS)** data. It demonstrates hierarchical Google ADK agents, a FastMCP tool gateway, deterministic demo-policy decisions, human escalation, and a governed evaluation lifecycle. It is not connected to live telecom systems and does not claim statutory compliance.
 
 ---
 
 ## Side-by-Side Architecture: Open-Source Core vs. Managed Google Cloud GECX
 
-This repository implements **Track A** (100% runnable locally or on Cloud Run / Hugging Face Spaces at zero cost) while maintaining strict 1-to-1 architectural parity with **Track B** (Enterprise Google Cloud GECX integrated with Genesys/Avaya):
+This repository implements **Track A**, a locally runnable ADK/FastMCP/FastAPI reference POC. **Track B** is a conceptual enterprise GECX target architecture; it is not implemented here and there is no claim of 1-to-1 feature or contract parity:
 
 ```text
 ====================================================================================================
@@ -25,11 +25,11 @@ TRACK A: DEPLOYED APPLICATION (LIVE IN THIS REPO)       |   TRACK B: ENTERPRISE 
 [2. TOOL & SECURITY GATEWAY]                       |   [2. ENTERPRISE INTEGRATION LAYER]
  • Streamable HTTP FastMCP Server (Port 8001)      |    • Apigee API Management + Cloud Run MCP
  • Strips noisy RF logs (~45% payload/token savings)       |    • Bearer JWT / IAM Token Propagation
- • Bearer JWT pass-through & MSISDN PII masking    |    • GKE Zero-Trust NetworkPolicies
+ • Shared local-demo service token & PII masking    |    • GKE Zero-Trust NetworkPolicies
                                                    |
 [3. SYSTEMS OF RECORD & PERSISTENCE]               |   [3. TELECOM OSS / BSS & DATA BACKBONE]
  • FastAPI Microservices + SQLite Ledger           |    • Cloud SQL PostgreSQL (ACID Billing Ledger)
- • Deterministic TRAI 2024/2026 SLA Engine         |    • Memorystore Redis (Stateless Session State)
+ • Deterministic versioned simulated policy engine         |    • Memorystore Redis (Stateless Session State)
  • Idempotency Guardrail (HTTP 409)                |    • Legacy RAN Telemetry, CRM & NOC Queues
                                                    |
 [4. AGENT ASSIST & OBSERVABILITY]                  |   [4. AGENT ASSIST, INSIGHTS & EVALS]
@@ -90,7 +90,7 @@ telecom-cx-agent/
 │   └── acceptance_specs.md        # Given/When/Then Behavioral & Guardrail Specs
 ├── evals/
 │   ├── closed_loop_eval.py        # Tier-1 Policy Gate, --e2e ADK+MCP, & Tier-2 LLM Judge
-│   └── golden_dataset.json        # Auto-harvested PII-scrubbed regression traces
+│   └── golden_dataset.json        # Versioned, human-curated baseline cases
 ├── observability/
 │   └── grafana_dashboard.json     # CX Insights Dashboard (Containment, Rebates, NOC)
 ├── backend.py                     # FastAPI OSS/BSS/NOC Engine + SQLite + Prometheus
