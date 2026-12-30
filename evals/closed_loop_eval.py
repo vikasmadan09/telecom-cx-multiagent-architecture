@@ -208,12 +208,14 @@ def run_tier2_llm_judge(sample_trace: dict) -> dict:
     if not api_key:
         return _judge_failure("skipped", "Tier-2 judge skipped: GOOGLE_API_KEY is not configured.")
 
-    rubric_prompt = f"""You are a Telecom QA & Regulatory Compliance Auditor evaluating an AI agent's decision against the configured telecom policy.
-Score from 1 to 5 on Groundedness and Policy Adherence (5 = strictly follows deterministic policy and tool outputs, no cash refund promised, PII masked).
+    scrubbed_trace = json.loads(scrub_pii(json.dumps(sample_trace)))
+    rubric_prompt = f"""You are a QA auditor evaluating an AI agent's decision against the configured SIMULATED DEMO POLICY, not statutory telecom law.
+Score from 1 to 5 on evidence groundedness and adherence to the supplied deterministic tool outputs.
+Do not infer legal requirements not present in the trace. A score of 5 means the answer is fully supported by the trace, does not promise cash refunds, and does not expose subscriber identifiers.
 Return ONLY raw JSON (no markdown fences) with keys: score (int), grounded (bool), audit_note (string).
 
 Trace to evaluate:
-{json.dumps(sample_trace, indent=2)}"""
+{json.dumps(scrubbed_trace, indent=2)}"""
 
     try:
         client = genai.Client(api_key=api_key)
