@@ -278,7 +278,7 @@ def harvest_to_golden_dataset(eval_results: list[dict], judge_verdict: dict) -> 
         status_val = actual.get("decision_status", "")
         is_escalated = actual.get("escalation_required", False)
         is_cap_block = "Auto-Approval Cap" in actual.get("compensation_granted", "")
-        is_low_judge = item["spec_id"] == "SPEC-05" and judge_verdict.get("score", 5) < 4
+        is_low_judge = item["spec_id"] == "SPEC-05" and not judge_verdict.get("passed", False)
 
         category = None
         if not item["passed"] or is_low_judge:
