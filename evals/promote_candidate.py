@@ -16,6 +16,19 @@ class PromotionError(ValueError):
     """Raised when a candidate cannot safely be promoted."""
 
 
+def _atomic_write(path: Path, content: str) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp_name = tempfile.mkstemp(prefix=f"{path.name}.", suffix=".tmp", dir=str(path.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as stream:
+            stream.write(content)
+        os.replace(temp_name, path)
+    except Exception:
+        if os.path.exists(temp_name):
+            os.unlink(temp_name)
+        raise
+
+
 def promote_candidate(
     candidate_id: str,
     reviewer: str,
@@ -23,7 +36,12 @@ def promote_candidate(
     *,
     approved: bool,
 ) -> dict:
-    """Promote one pending candidate only after an explicit human approval."""
+    """Promote with recoverable two-file semantics and explicit human approval.
+
+    The two JSON files cannot be committed atomically together. The golden entry
+    is written first with a stable candidate ID; retries detect that entry and
+    finish marking the source candidate PROMOTED without duplicating the baseline.
+    """
     if not approved:
         raise PromotionError("Promotion requires explicit approval.")
     if not reviewer.strip():
@@ -39,11 +57,12 @@ def promote_candidate(
             if not line.strip():
                 continue
             try:
-                candidates.append(json.loads(line))
+                item = json.loads(line)
             except json.JSONDecodeError as exc:
-                raise PromotionError(
-                    f"Invalid candidate JSON on line {line_number}."
-                ) from exc
+                raise PromotionError(f"Invalid candidate JSON on line {line_number}.") from exc
+            if not isinstance(item, dict):
+                raise PromotionError(f"Candidate on line {line_number} must be a JSON object.")
+            candidates.append(item)
 
     matches = [item for item in candidates if item.get("candidate_id") == candidate_id]
     if len(matches) != 1:
@@ -51,25 +70,33 @@ def promote_candidate(
             f"Expected exactly one candidate with ID {candidate_id!r}; found {len(matches)}."
         )
     candidate = matches[0]
+
+    golden = json.loads(GOLDEN_DATASET_PATH.read_text(encoding="utf-8")) if GOLDEN_DATASET_PATH.exists() else []
+    if not isinstance(golden, list):
+        raise PromotionError("Golden dataset must contain a JSON array.")
+    existing = [item for item in golden if item.get("promoted_candidate_id") == candidate_id]
+
+    if existing:
+        promoted = existing[0]
+        # Recovery path: golden write succeeded previously, but candidate status write did not.
+        if candidate.get("review_status") == "PENDING_REVIEW":
+            candidate["review_status"] = "PROMOTED"
+            candidate["review"] = promoted.get("review", {})
+            _atomic_write(
+                HARVESTED_CANDIDATES_PATH,
+                "".join(json.dumps(item) + "\n" for item in candidates),
+            )
+        return promoted
+
     if candidate.get("review_status") != "PENDING_REVIEW":
         raise PromotionError("Candidate is not pending review.")
-
     payload = candidate.get("scrubbed_payload")
     if not isinstance(payload, dict) or not payload:
         raise PromotionError("Candidate has no valid scrubbed payload to promote.")
 
-    if GOLDEN_DATASET_PATH.exists():
-        golden = json.loads(GOLDEN_DATASET_PATH.read_text(encoding="utf-8"))
-    else:
-        golden = []
-    if not isinstance(golden, list):
-        raise PromotionError("Golden dataset must contain a JSON array.")
-
-    if any(item.get("promoted_candidate_id") == candidate_id for item in golden):
-        raise PromotionError("Candidate has already been promoted.")
-
+    reviewed_at = datetime.now(timezone.utc).isoformat()
     promoted = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": reviewed_at,
         "spec_id": candidate.get("spec_id"),
         "category": candidate.get("category"),
         "learned_rule": candidate.get("learned_rule", ""),
@@ -79,46 +106,18 @@ def promote_candidate(
             "decision": "APPROVED",
             "reviewer": reviewer.strip(),
             "review_note": review_note.strip(),
-            "reviewed_at": datetime.now(timezone.utc).isoformat(),
+            "reviewed_at": reviewed_at,
         },
     }
     golden.append(promoted)
-    GOLDEN_DATASET_PATH.parent.mkdir(parents=True, exist_ok=True)
+    _atomic_write(GOLDEN_DATASET_PATH, json.dumps(golden, indent=2) + "\n")
 
-    # Replace atomically so an interrupted write cannot leave a truncated baseline.
-    fd, temp_name = tempfile.mkstemp(
-        prefix="golden_dataset.", suffix=".tmp", dir=str(GOLDEN_DATASET_PATH.parent)
+    candidate["review_status"] = "PROMOTED"
+    candidate["review"] = promoted["review"]
+    _atomic_write(
+        HARVESTED_CANDIDATES_PATH,
+        "".join(json.dumps(item) + "\n" for item in candidates),
     )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(golden, stream, indent=2)
-            stream.write("\n")
-        os.replace(temp_name, GOLDEN_DATASET_PATH)
-    except Exception:
-        if os.path.exists(temp_name):
-            os.unlink(temp_name)
-        raise
-
-    # Mark the source candidate as promoted, preserving the original evidence and review trail.
-    for item in candidates:
-        if item.get("candidate_id") == candidate_id:
-            item["review_status"] = "PROMOTED"
-            item["review"] = promoted["review"]
-
-    fd, candidate_temp_name = tempfile.mkstemp(
-        prefix="harvested_candidates.", suffix=".tmp",
-        dir=str(HARVESTED_CANDIDATES_PATH.parent)
-    )
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            for item in candidates:
-                stream.write(json.dumps(item) + "\n")
-        os.replace(candidate_temp_name, HARVESTED_CANDIDATES_PATH)
-    except Exception:
-        if os.path.exists(candidate_temp_name):
-            os.unlink(candidate_temp_name)
-        raise
-
     return promoted
 
 
