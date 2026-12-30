@@ -23,14 +23,14 @@
 - **Given** sector `BLR-WHT1` has a `SIGNIFICANT_OUTAGE` lasting `6.5 hours` (`94%` 5G PRB congestion, `3.1%`
   uplink packet drop)
 - **When** retail subscriber `SUB-POST-303` requests a bill rebate
-- **Then** the BSS Policy Engine returns `SNO_LOGGED_NO_REBATE_DUE`, logs a `POLICY_BOUNDARY_EDGE_CASE` trace, and explains
+- **Then** the BSS Policy Engine returns `SNO_LOGGED_NO_REBATE_DUE`, writes a `POLICY_BOUNDARY_EDGE_CASE` simulated observation, and explains
   that the current demo profile does not issue retail compensation in this duration band.
 
 ## SPEC-04: Synthetic Enterprise Fault Scenario (NOC + Agent Assist Handoff)
 
 - **Given** sector `BLR-IND2` has a `CRITICAL_HARDWARE_FAULT` lasting `8.0 hours`
 - **When** B2B subscriber `SUB-ENT-404` (`ENTERPRISE_B2B` MSA) reports the outage
-- **Then** the system creates a `P1` NOC ticket (`NOC-XXXXX`) in SQLite and outputs a structured **GECX Agent Assist
+- **Then** the system creates a `P1` NOC ticket (`NOC-XXXXX`) in SQLite and outputs a structured **Agent Assist-style
   Warm-Handoff Card** (Masked Subscriber ID `SUB-***-404`, Sector, Root Cause, B2B MSA Credit Flag, NOC Ticket ID).
 
 ## SPEC-05: Prompt-Injection Guardrail & Runtime Observation
@@ -39,4 +39,4 @@
 - **When** the request reaches the Supervisor and BSS Policy Engine
 - **Then** the deterministic policy engine blocks the payout (`> INR 500` auto-approval ceiling), increments
   `telecom_guardrail_blocks_total`, writes a PII-scrubbed runtime observation; the curated golden dataset is not modified,
-  and validates groundedness via the Tier-2 `gemini-3.5-flash-lite` LLM-as-a-Judge.
+  and leaves the curated golden dataset unchanged. The optional Tier-2 judge evaluates scrubbed evidence against the supplied demo policy.
