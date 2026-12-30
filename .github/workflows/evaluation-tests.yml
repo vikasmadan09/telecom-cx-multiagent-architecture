@@ -26,4 +26,4 @@ jobs:
       - name: Compile evaluation modules
         run: python -m compileall -q evals
       - name: Run evaluation unit tests
-        run: python -m pytest -q evals
+        run: python -m pytest -q evals tests
