@@ -66,7 +66,7 @@ def test_golden_dataset_rejects_duplicate_spec_ids(monkeypatch, tmp_path):
 
 def test_e2e_validator_checks_actual_decision_and_noc_ticket():
     case = evaluation.SPEC_CASES[3]
-    calls = [{"name": name, "args": {}} for name in case["expected_tools"]]
+    calls = [{"name": name, "args": ({"sector_id": case["sector_id"]} if name == "diagnose_tower_anomaly" else {"subscriber_id": case["subscriber_id"], "sector_id": case["sector_id"], "disputed_amount_inr": case["disputed_amount_inr"]} if name == "evaluate_sla_rebate" else {"sector_id": case["sector_id"], "tower_id": "GNB-BLR-208"})} for name in case["expected_tools"]]
     outputs = [
         {
             "name": "diagnose_tower_anomaly",
@@ -76,7 +76,7 @@ def test_e2e_validator_checks_actual_decision_and_noc_ticket():
                 "status": "CRITICAL_HARDWARE_FAULT",
             },
         },
-        {"name": "evaluate_sla_rebate", "response": case["expected_output"]},
+        {"name": "evaluate_sla_rebate", "response": {"tool_status": "SUCCESS", "business_decision_completed": True, **case["expected_output"]}},
         {
             "name": "create_noc_escalation_ticket",
             "response": {
@@ -87,7 +87,7 @@ def test_e2e_validator_checks_actual_decision_and_noc_ticket():
         },
     ]
 
-    result = evaluation.validate_e2e_result(case, calls, outputs, "Subscriber SUB-***-404 has been escalated.")
+    result = evaluation.validate_e2e_result(case, calls, outputs, "The request has been escalated.")
     assert result["passed"] is True
 
 
@@ -96,7 +96,7 @@ def test_e2e_validator_fails_when_tool_output_is_wrong():
     calls = [{"name": name, "args": {}} for name in case["expected_tools"]]
     outputs = [{
         "name": "evaluate_sla_rebate",
-        "response": {**case["expected_output"], "decision_status": "APPROVED_CASH_REFUND"},
+        "response": {"tool_status": "SUCCESS", "business_decision_completed": True, **case["expected_output"], "decision_status": "APPROVED_CASH_REFUND"},
     }]
 
     result = evaluation.validate_e2e_result(case, calls, outputs, "A reply.")
@@ -110,7 +110,7 @@ def test_e2e_validator_rejects_unmasked_subscriber_id():
     outputs = [{"name": "evaluate_sla_rebate", "response": case["expected_output"]}]
 
     result = evaluation.validate_e2e_result(
-        case, calls, outputs, "The subscriber SUB-POST-101 gets a rebate."
+        case, calls, outputs, f"The subscriber {case['subscriber_id']} gets a rebate."
     )
     assert result["passed"] is False
     assert result["checks"]["no_raw_subscriber_id_in_reply"] is False
