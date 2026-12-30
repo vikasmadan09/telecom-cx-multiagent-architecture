@@ -9,7 +9,7 @@ servers:
 paths:
   /api/v1/oss/towers/{sector_id}:
     get:
-      summary: Fetch real-time 5G gNodeB / Wireline telemetry and TRAI SNO status
+      summary: Fetch seeded synthetic 5G gNodeB / Wireline telemetry and demo outage status
       operationId: getTowerTelemetry
       parameters:
         - name: sector_id
@@ -20,7 +20,7 @@ paths:
             example: BLR-SEC4
       responses:
         "200":
-          description: Tower telemetry and TRAI QoS benchmark evaluation
+          description: Synthetic tower telemetry and illustrative KPI thresholds
           content:
             application/json:
               schema:
@@ -54,8 +54,10 @@ paths:
           description: Duplicate claim blocked by SQLite/PostgreSQL idempotency ledger
   /api/v1/noc/tickets:
     post:
-      summary: Create a Tier-2 NOC incident ticket (10-hr MTTR tracking)
+      summary: Create a simulated Tier-2 NOC incident ticket
       operationId: createNocTicket
+      security:
+        - BearerAuth: []
       requestBody:
         required: true
         content:
@@ -65,6 +67,8 @@ paths:
       responses:
         "201":
           description: NOC ticket created
+        "401":
+          description: Missing or invalid local-demo service token
           content:
             application/json:
               schema:
