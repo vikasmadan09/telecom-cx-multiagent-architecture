@@ -249,3 +249,37 @@ def test_fastmcp_lifespan_closes_shared_client_on_shutdown(monkeypatch):
         assert mcp_server._http_client is None
 
     run(exercise_lifespan())
+
+
+def test_mcp_schema_declares_distinct_success_and_error_variants():
+    import json
+    from pathlib import Path
+
+    schema = json.loads(
+        (Path(__file__).resolve().parents[1] / "specs" / "mcp_tools.schema.json").read_text()
+    )
+    tools_by_name = {item["name"]: item for item in schema["tools"]}
+
+    for tool_name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
+        variants = tools_by_name[tool_name]["outputSchema"]["oneOf"]
+        assert len(variants) == 2
+        assert variants[0]["properties"]["tool_status"]["const"] == "SUCCESS"
+        assert variants[1]["properties"]["tool_status"]["const"] == "ERROR"
+        assert "tool_status" in variants[0]["required"]
+        assert "tool_status" in variants[1]["required"]
+
+    noc_error = tools_by_name["create_noc_escalation_ticket"]["outputSchema"]["oneOf"][1]
+    assert {"ticket_outcome", "ticket_created", "human_action_required"}.issubset(
+        noc_error["required"]
+    )
+
+
+def test_openapi_documents_backend_health_and_uncertain_noc_outcome():
+    from pathlib import Path
+
+    spec = (Path(__file__).resolve().parents[1] / "specs" / "openapi.yaml").read_text()
+
+    assert "/healthz:" in spec
+    assert '"503":' in spec
+    assert "ticket creation outcome may be unknown" in spec
+    assert "Tower does not belong to the supplied sector" in spec
