@@ -114,7 +114,11 @@ def validate_e2e_result(case: dict, tool_calls: list[dict], tool_outputs: list[d
         if isinstance(item.get("response"), dict)
     }
     outputs_present = all(name in output_by_name for name in expected_tools)
-    input_payload = case["input_payload"]
+    input_payload = case.get("input_payload") or {
+        "subscriber_id": case["subscriber_id"],
+        "sector_id": case["sector_id"],
+        "disputed_amount_inr": case.get("disputed_amount_inr", 0.0),
+    }
     arg_checks = {}
     for tool_name, expected_args in (
         ("diagnose_tower_anomaly", {"sector_id": input_payload["sector_id"]}),
