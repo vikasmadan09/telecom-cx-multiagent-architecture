@@ -17,8 +17,8 @@ from fastapi import FastAPI, Header, HTTPException, status
 from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
-DB_PATH = "telecom_oss_bss.db"
-RUNTIME_OBSERVATIONS_PATH = Path("evals/runtime_observations.jsonl")
+DB_PATH = os.getenv("TELECOM_DB_PATH", "telecom_oss_bss.db")
+RUNTIME_OBSERVATIONS_PATH = Path(os.getenv("TELECOM_RUNTIME_OBSERVATIONS_PATH", "evals/runtime_observations.jsonl"))
 IST = timezone(timedelta(hours=5, minutes=30))
 
 AUTO_APPROVAL_CAP_INR = 500.0
@@ -78,6 +78,13 @@ def mask_subscriber_id(subscriber_id: str) -> str:
     if len(subscriber_id) <= 4:
         return "****"
     return f"{subscriber_id[:4]}***{subscriber_id[-3:]}"
+
+
+def scrub_runtime_text(value: str) -> str:
+    """Mask synthetic subscriber identifiers and 10-digit MSISDN-like values."""
+    value = re.sub(r"\\b(SUB-[A-Z]+-)(\\d+)\\b", r"SUB-***-\\2", value)
+    value = re.sub(r"\\b\\d{6}(\\d{4})\\b", r"XXXXXX\\1", value)
+    return value
 
 
 def live_harvest_exception(
@@ -351,7 +358,7 @@ def evaluate_sla_rebate(
                 )
 
     inc_metric("telecom_bss_evaluations_total")
-    if "Auto-Approval Cap" in decision.compensation_granted:
+    if decision.decision_status == "ESCALATED_B2B_MSA_HANDOFF" and ("Auto-Approval Cap" in decision.compensation_granted or "exceeds demo approval cap" in decision.policy_reason):
         inc_metric("telecom_guardrail_blocks_total")
         live_harvest_exception(
             "SECURITY_GUARDRAIL_BLOCK", clean_sub, clean_sector,
@@ -394,7 +401,7 @@ def create_noc_ticket(
                 req.sector_id.strip().upper(),
                 req.tower_id.strip().upper(),
                 req.severity,
-                req.summary.strip(),
+                req.scrub_runtime_text(summary.strip()),
                 "OPEN",
                 queue,
                 MTTR_TARGET_HOURS,
