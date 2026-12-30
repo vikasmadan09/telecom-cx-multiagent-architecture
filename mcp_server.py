@@ -127,6 +127,10 @@ async def evaluate_sla_rebate(
         if resp.status_code >= 400:
             return {"tool_status": "ERROR", "error_type": "BSS_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "human_action_required": resp.status_code in (401, 403, 409) or resp.status_code >= 500, "business_decision_completed": False, "message": _extract_error_detail(resp)}
         result = _decode_json_object(resp)
+        required_fields = {"decision_status", "plan_type", "eligible_days", "compensation_granted", "escalation_required", "policy_reason"}
+        missing_fields = required_fields.difference(result)
+        if missing_fields:
+            raise ValueError("BSS response missing required fields: " + ", ".join(sorted(missing_fields)))
         result["tool_status"] = "SUCCESS"
         result["business_decision_completed"] = True
         return result
