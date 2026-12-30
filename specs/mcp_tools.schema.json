@@ -4,7 +4,7 @@
   "tools": [
     {
       "name": "diagnose_tower_anomaly",
-      "description": "Queries OSS telemetry for a metro sector, strips noisy RF logs (~45% payload reduction), and evaluates 5G latency (<=50ms), uplink packet drop (<=2%), PRB load (<=90%), and TRAI 4-hr SNO status.",
+      "description": "Fetches synthetic OSS tower telemetry for a sector and returns selected KPIs with illustrative threshold flags. Policy thresholds are demo assumptions, not regulatory determinations.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -22,7 +22,7 @@
         "required": [
           "sector_id",
           "tower_id",
-          "status",
+          "business_status",
           "latency_ms",
           "uplink_packet_drop_pct",
           "prb_utilization_pct",
@@ -36,9 +36,6 @@
             "type": "string"
           },
           "tower_id": {
-            "type": "string"
-          },
-          "status": {
             "type": "string"
           },
           "latency_ms": {
@@ -88,13 +85,51 @@
           },
           "human_action_required": {
             "type": "boolean"
+          },
+          "business_status": {
+            "type": "string"
           }
-        }
+        },
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "sector_id",
+              "tower_id",
+              "business_status",
+              "latency_ms",
+              "uplink_packet_drop_pct",
+              "prb_utilization_pct",
+              "outage_hours",
+              "is_trai_sno",
+              "root_cause",
+              "trai_benchmarks_breached"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "SUCCESS"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "error_type",
+              "retryable"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "ERROR"
+              }
+            }
+          }
+        ]
       }
     },
     {
       "name": "evaluate_sla_rebate",
-      "description": "Executes deterministic TRAI QoS 2024/2026 policy check for Prepaid validity extension or Postpaid next-bill proportional rent rebate (triggered >24h outage).",
+      "description": "Evaluates the local deterministic simulated SLA policy and records an eligible outcome in the demo SQLite ledger. It is not a TRAI compliance determination or live billing integration.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -118,6 +153,9 @@
         "type": "object",
         "required": [
           "decision_status",
+          "plan_type",
+          "eligible_days",
+          "compensation_granted",
           "escalation_required",
           "policy_reason"
         ],
@@ -159,12 +197,43 @@
           "business_decision_completed": {
             "type": "boolean"
           }
-        }
+        },
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "decision_status",
+              "plan_type",
+              "eligible_days",
+              "compensation_granted",
+              "escalation_required",
+              "policy_reason"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "SUCCESS"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "error_type",
+              "retryable"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "ERROR"
+              }
+            }
+          }
+        ]
       }
     },
     {
       "name": "create_noc_escalation_ticket",
-      "description": "Opens a Tier-2 NOC engineering ticket (10-hr MTTR benchmark) when a Significant Network Outage (>4h) or hardware fault occurs.",
+      "description": "Creates a simulated Tier-2 NOC ticket. Ambiguous backend outcomes must be reconciled against the ticket ledger before retrying.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -241,7 +310,39 @@
               "UNKNOWN"
             ]
           }
-        }
+        },
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "ticket_id",
+              "status",
+              "assigned_queue",
+              "mttr_target_hours"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "SUCCESS"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "error_type",
+              "ticket_outcome",
+              "retryable",
+              "ticket_created",
+              "human_action_required"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "ERROR"
+              }
+            }
+          }
+        ]
       }
     }
   ]
