@@ -82,8 +82,8 @@ def mask_subscriber_id(subscriber_id: str) -> str:
 
 def scrub_runtime_text(value: str) -> str:
     """Mask synthetic subscriber identifiers and 10-digit MSISDN-like values."""
-    value = re.sub(r"\\b(SUB-[A-Z]+-)(\\d+)\\b", r"SUB-***-\\2", value)
-    value = re.sub(r"\\b\\d{6}(\\d{4})\\b", r"XXXXXX\\1", value)
+    value = re.sub(r"\b(SUB-[A-Z]+-)(\d+)\b", r"SUB-***-\2", value)
+    value = re.sub(r"\b\d{6}(\d{4})\b", r"XXXXXX\1", value)
     return value
 
 
@@ -372,7 +372,7 @@ def evaluate_sla_rebate(
         )
 
     if decision.decision_status == "APPROVED_NEXT_BILL_REBATE":
-        amount_match = re.search(r"INR ([0-9]+(?:\\.[0-9]{2})?)", decision.compensation_granted)
+        amount_match = re.search(r"INR ([0-9]+(?:\.[0-9]{2})?)", decision.compensation_granted)
         if amount_match:
             inc_metric("telecom_sla_rebates_inr_total", float(amount_match.group(1)))
 
