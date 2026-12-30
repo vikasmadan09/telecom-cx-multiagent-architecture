@@ -52,3 +52,10 @@ The pure deterministic policy engine in `policy_engine.py` illustrates separatio
 - `telecom_bss_evaluations_total` & `telecom_noc_tickets_total` -> Inputs to a demo containment indicator; because counters are process-local and reset on restart, this is not a durable operational KPI.
 - `telecom_sla_rebates_inr_total` -> Tracks the amount represented by approved synthetic demo decisions; it does not measure real financial leakage or post actual billing credits.
 - `telecom_guardrail_blocks_total` -> Counts selected simulated approval-cap blocks; it is not a comprehensive prompt-injection detection metric.
+
+
+## 4. MCP Gateway HTTP Client Lifecycle
+
+The FastMCP gateway owns one shared `httpx.AsyncClient` for backend connection pooling. The client uses bounded connect (2s), read (5s), write (5s), and pool-acquisition (2s) timeouts, with a maximum of 50 connections and 20 keep-alive connections. A FastMCP lifespan hook closes the client during graceful server shutdown and clears the module reference.
+
+These settings bound ordinary backend calls; they do not guarantee recovery from process termination, network partitions, or ambiguous write outcomes. In particular, a NOC write with a lost response remains `UNKNOWN` and must be reconciled against the ticket ledger before retry. The lifecycle tests exercise client configuration and cleanup, not a full deployed MCP transport shutdown.
