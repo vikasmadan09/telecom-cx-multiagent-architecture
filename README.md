@@ -72,6 +72,10 @@ sequenceDiagram
 
 ---
 
+## Evaluation Governance
+
+See [Evaluation Data Lifecycle and Candidate Promotion](docs/EVALUATION_DATA_LIFECYCLE.md) for the separation between curated golden cases, simulated runtime observations and review candidates, including the explicit human-approval promotion process.
+
 ## Repository Structure (Spec-Driven Development)
 
 ```text
