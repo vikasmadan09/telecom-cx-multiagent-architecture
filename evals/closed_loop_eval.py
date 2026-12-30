@@ -333,6 +333,22 @@ def harvest_to_candidates(eval_results: list[dict], judge_verdict: dict) -> int:
             existing_ids.add(candidate_id)
             added += 1
 
+    if not judge_verdict.get("passed", False):
+        judge_target_id = "TIER2_JUDGE::FAILURE_REGRESSION"
+        if judge_target_id not in existing_ids:
+            candidate = {
+                "candidate_id": judge_target_id,
+                "timestamp": datetime.now(timezone.utc).isoformat(),
+                "source": "TIER2_LLM_JUDGE",
+                "category": "FAILURE_REGRESSION",
+                "review_status": "PENDING_REVIEW",
+                "learned_rule": "Tier-2 judge did not produce a passing verdict.",
+                "judge_verdict": judge_verdict,
+            }
+            with HARVESTED_CANDIDATES_PATH.open("a", encoding="utf-8") as stream:
+                stream.write(json.dumps(candidate) + "\\n")
+            added += 1
+
     return added
 
 
