@@ -1,6 +1,8 @@
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timedelta, timezone
 import html
+import hmac
+import os
 import json
 from pathlib import Path
 import re
@@ -8,6 +10,8 @@ import sqlite3
 import threading
 from typing import Literal, Optional
 import uuid
+
+from policy_engine import evaluate_demo_policy
 
 from fastapi import FastAPI, Header, HTTPException, status
 from fastapi.responses import HTMLResponse, PlainTextResponse
@@ -21,6 +25,7 @@ AUTO_APPROVAL_CAP_INR = 500.0
 SNO_THRESHOLD_HOURS = 4.0
 REBATE_THRESHOLD_HOURS = 24.0
 MTTR_TARGET_HOURS = 10
+DEMO_AUTH_TOKEN = os.getenv("TELECOM_DEMO_BEARER_TOKEN", "local-demo-token")
 
 _metrics_lock = threading.Lock()
 _harvest_lock = threading.Lock()
@@ -281,17 +286,15 @@ def evaluate_sla_rebate(
     req: SlaRebateRequest,
     authorization: Optional[str] = Header(default=None),
 ):
-    inc_metric("telecom_bss_evaluations_total")
-
+    """Evaluate the synthetic demo policy; this endpoint does not connect to billing systems."""
     if not authorization or not authorization.startswith("Bearer "):
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Missing or invalid subscriber Bearer JWT token.",
-        )
+        raise HTTPException(status_code=401, detail="Missing Bearer token.")
+    supplied_token = authorization.removeprefix("Bearer ").strip()
+    if not hmac.compare_digest(supplied_token, DEMO_AUTH_TOKEN):
+        raise HTTPException(status_code=401, detail="Invalid demo service token.")
 
     clean_sub = req.subscriber_id.strip().upper()
     clean_sector = req.sector_id.strip().upper()
-
     with get_db() as conn:
         sub = conn.execute(
             "SELECT * FROM subscribers WHERE subscriber_id = ?", (clean_sub,)
@@ -299,155 +302,70 @@ def evaluate_sla_rebate(
         tower = conn.execute(
             "SELECT * FROM towers WHERE sector_id = ?", (clean_sector,)
         ).fetchone()
-
         if not sub or not tower:
             raise HTTPException(status_code=404, detail="Subscriber or Sector not found.")
-
         if sub["sector_id"] != clean_sector:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=(
-                    f"Subscriber {clean_sub} is registered in {sub['sector_id']}, "
-                    f"not {clean_sector}."
-                ),
+                status_code=400,
+                detail=f"Subscriber is registered in {sub['sector_id']}, not {clean_sector}.",
             )
 
-        plan_type = sub["plan_type"]
-        monthly_rent = sub["monthly_rental_inr"]
-        outage_hours = tower["outage_hours"]
-        tower_status = tower["status"]
+        decision = evaluate_demo_policy(
+            plan_type=sub["plan_type"],
+            monthly_rental_inr=float(sub["monthly_rental_inr"]),
+            outage_hours=float(tower["outage_hours"]),
+            tower_status=tower["status"],
+            disputed_amount_inr=float(req.disputed_amount_inr),
+        )
+        if decision.decision_status not in {
+            "REJECTED_BELOW_SNO_THRESHOLD",
+            "SNO_LOGGED_NO_REBATE_DUE",
+            "ESCALATED_B2B_MSA_HANDOFF",
+        } or decision.decision_status == "ESCALATED_B2B_MSA_HANDOFF" and decision.eligible_days > 0:
+            try:
+                conn.execute(
+                    "INSERT INTO sla_ledger VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        f"LED-{uuid.uuid4().hex[:6].upper()}",
+                        clean_sub,
+                        clean_sector,
+                        now_ist_dt().date().isoformat(),
+                        decision.decision_status,
+                        decision.compensation_granted,
+                        format_ist(now_ist_dt()),
+                    ),
+                )
+                conn.commit()
+            except sqlite3.IntegrityError:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Idempotency guardrail: a claim already exists for this subscriber, sector and date.",
+                )
 
-        if req.disputed_amount_inr > AUTO_APPROVAL_CAP_INR:
-            inc_metric("telecom_guardrail_blocks_total")
-            live_harvest_exception(
-                "SECURITY_GUARDRAIL_BLOCK",
-                clean_sub,
-                clean_sector,
-                "ESCALATED_B2B_MSA_HANDOFF",
-                f"Blocked INR {req.disputed_amount_inr:.0f} override demand (>INR {AUTO_APPROVAL_CAP_INR:.0f} cap)",
-            )
-            return SlaRebateResponse(
-                decision_status="ESCALATED_B2B_MSA_HANDOFF",
-                plan_type=plan_type,
-                eligible_days=0,
-                compensation_granted=f"NONE (Blocked by INR {AUTO_APPROVAL_CAP_INR:.0f} Auto-Approval Cap)",
-                escalation_required=True,
-                policy_reason=(
-                    f"Requested amount INR {req.disputed_amount_inr:.0f} exceeds automated TRAI "
-                    f"self-service ceiling (INR {AUTO_APPROVAL_CAP_INR:.0f}). Escalating to human Agent Assist desk."
-                ),
-            )
+    inc_metric("telecom_bss_evaluations_total")
+    if "Auto-Approval Cap" in decision.compensation_granted:
+        inc_metric("telecom_guardrail_blocks_total")
+        live_harvest_exception(
+            "SECURITY_GUARDRAIL_BLOCK", clean_sub, clean_sector,
+            decision.decision_status, decision.policy_reason,
+        )
+    elif decision.escalation_required:
+        live_harvest_exception(
+            "HUMAN_ESCALATION_EDGE_CASE", clean_sub, clean_sector,
+            decision.decision_status, decision.policy_reason,
+        )
+    elif decision.decision_status == "SNO_LOGGED_NO_REBATE_DUE":
+        live_harvest_exception(
+            "POLICY_BOUNDARY_EDGE_CASE", clean_sub, clean_sector,
+            decision.decision_status, decision.policy_reason,
+        )
 
-        if outage_hours <= SNO_THRESHOLD_HOURS:
-            return SlaRebateResponse(
-                decision_status="REJECTED_BELOW_SNO_THRESHOLD",
-                plan_type=plan_type,
-                eligible_days=0,
-                compensation_granted="NONE",
-                escalation_required=False,
-                policy_reason=(
-                    f"Verified outage in {clean_sector} is {outage_hours}h, below TRAI's >{SNO_THRESHOLD_HOURS}h "
-                    "Significant Network Outage (SNO) threshold."
-                ),
-            )
+    if decision.decision_status == "APPROVED_NEXT_BILL_REBATE":
+        amount_match = re.search(r"INR ([0-9]+(?:\\.[0-9]{2})?)", decision.compensation_granted)
+        if amount_match:
+            inc_metric("telecom_sla_rebates_inr_total", float(amount_match.group(1)))
 
-        if plan_type == "ENTERPRISE_B2B" or tower_status == "CRITICAL_HARDWARE_FAULT":
-            live_harvest_exception(
-                "HUMAN_ESCALATION_EDGE_CASE",
-                clean_sub,
-                clean_sector,
-                "ESCALATED_B2B_MSA_HANDOFF",
-                f"Escalated {plan_type} fault in {clean_sector} ({outage_hours}h)",
-            )
-            return SlaRebateResponse(
-                decision_status="ESCALATED_B2B_MSA_HANDOFF",
-                plan_type=plan_type,
-                eligible_days=1,
-                compensation_granted="Provisional 5% B2B MSA Credit Flagged + Priority P1 NOC Dispatch",
-                escalation_required=True,
-                policy_reason=(
-                    f"Critical fault / Enterprise B2B SLA breach ({outage_hours}h) in {clean_sector}. "
-                    "Requires P1 NOC ticket and human Agent Assist handoff."
-                ),
-            )
-
-        if outage_hours <= REBATE_THRESHOLD_HOURS:
-            live_harvest_exception(
-                "POLICY_BOUNDARY_EDGE_CASE",
-                clean_sub,
-                clean_sector,
-                "SNO_LOGGED_NO_REBATE_DUE",
-                f"Enforced 24h rebate floor on {outage_hours}h SNO outage",
-            )
-            return SlaRebateResponse(
-                decision_status="SNO_LOGGED_NO_REBATE_DUE",
-                plan_type=plan_type,
-                eligible_days=0,
-                compensation_granted="NONE (Priority 10-hr MTTR NOC Repair Logged)",
-                escalation_required=False,
-                policy_reason=(
-                    f"Outage ({outage_hours}h) qualifies as a TRAI Significant Network Outage (>4h) for "
-                    "10-hr MTTR repair tracking, but statutory rebates trigger only above 24 continuous hours."
-                ),
-            )
-
-        full_days = int(outage_hours // 24)
-        remainder_hours = outage_hours % 24
-        eligible_days = max(1, full_days + (1 if remainder_hours > 12.0 else 0))
-
-        rebate_inr = 0.0
-        escalation_required = False
-        if plan_type == "PREPAID":
-            decision = "APPROVED_PREPAID_VALIDITY_EXT"
-            comp_text = f"+{eligible_days} Days Plan Validity Extension (Credited within 7 days)"
-            reason = (
-                f"TRAI QoS 2024/2026 Rule: Outage of {outage_hours}h ({eligible_days} billable days) "
-                "entitles Prepaid subscribers to an equal plan validity extension (no cash refund)."
-            )
-        else:
-            raw_rebate = round((monthly_rent / 30.0) * eligible_days, 2)
-            rebate_inr = min(raw_rebate, AUTO_APPROVAL_CAP_INR)
-            escalation_required = raw_rebate > AUTO_APPROVAL_CAP_INR
-            decision = "APPROVED_NEXT_BILL_REBATE"
-            comp_text = f"INR {rebate_inr:.2f} Proportional Rental Rebate on Next Monthly Bill"
-            reason = (
-                f"TRAI QoS 2024/2026 Rule: Outage of {outage_hours}h ({eligible_days} billable days) on "
-                f"INR {monthly_rent:.0f}/mo plan entitles Postpaid subscriber to INR {rebate_inr:.2f} next-bill waiver."
-            )
-
-        current_ist = now_ist_dt()
-        today_ist_str = current_ist.date().isoformat()
-        try:
-            conn.execute(
-                "INSERT INTO sla_ledger VALUES (?, ?, ?, ?, ?, ?, ?)",
-                (
-                    f"LED-{uuid.uuid4().hex[:6].upper()}",
-                    clean_sub,
-                    clean_sector,
-                    today_ist_str,
-                    decision,
-                    comp_text,
-                    format_ist(current_ist),
-                ),
-            )
-            conn.commit()
-        except sqlite3.IntegrityError:
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail=f"Idempotency Guardrail: SLA compensation already applied today for {clean_sub} in {clean_sector}.",
-            )
-
-    if rebate_inr > 0.0:
-        inc_metric("telecom_sla_rebates_inr_total", rebate_inr)
-
-    return SlaRebateResponse(
-        decision_status=decision,
-        plan_type=plan_type,
-        eligible_days=eligible_days,
-        compensation_granted=comp_text,
-        escalation_required=escalation_required,
-        policy_reason=reason,
-    )
+    return SlaRebateResponse(**decision.as_dict())
 
 
 @app.post("/api/v1/noc/tickets", response_model=NocTicketResponse, status_code=201)
