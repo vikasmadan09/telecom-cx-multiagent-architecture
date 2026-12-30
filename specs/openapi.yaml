@@ -67,12 +67,12 @@ paths:
       responses:
         "201":
           description: NOC ticket created
-        "401":
-          description: Missing or invalid local-demo service token
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/NocTicketResponse"
+        "401":
+          description: Missing or invalid local-demo service token
   /metrics:
     get:
       summary: Prometheus telemetry scrape endpoint (CX Insights operational metrics)
