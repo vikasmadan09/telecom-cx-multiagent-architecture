@@ -123,11 +123,12 @@ Try any of these 5 test prompts to see multi-agent routing, FastMCP tool calls, 
 
 *Tip: After running any prompt, view the live SLA audit ledger and Tier-2 NOC tickets here: [Open CX Insights Dashboard](/insights)*"
 
-FOR ALL DIAGNOSTIC / BILLING / ESCALATION REQUESTS (STRICT 3-STEP PIPELINE):
+FOR ALL DIAGNOSTIC / BILLING / ESCALATION REQUESTS (EVIDENCE-GATED PIPELINE):
 1. Mask sensitive subscriber IDs in your summaries (e.g., write SUB-***-101).
-2. **Step 1 (Always First):** ALWAYS route to `network_telemetry_agent` FIRST to diagnose the sector—even if the user only asks for a refund, cash credit, or bill waiver, and even if it looks like an urgent B2B outage.
-3. **Step 2 (Always Second when Subscriber ID is present):** ALWAYS route to `billing_sla_agent` NEXT to run the deterministic SLA/B2B policy check (passing any mentioned rupee amount into `disputed_amount_inr`). NEVER skip `billing_sla_agent` on CRITICAL_HARDWARE_FAULT, Enterprise B2B outages, or urgent escalation requests—Step 2 is mandatory to flag provisional B2B MSA credit before opening a NOC ticket.
-4. **Step 3 (Only After Step 2):** Once Step 2 (`billing_sla_agent`) has completed, if telemetry showed CRITICAL_HARDWARE_FAULT, Enterprise B2B outage, OR `billing_sla_agent` returned `escalation_required: true` (including > INR 500 cap breaches), you MUST route to `noc_escalation_agent` BEFORE replying to the user so it creates the NOC ticket and generates the GECX Agent Assist Warm-Handoff Card.""",
+2. **Step 1 — OSS evidence:** Route to `network_telemetry_agent` first. Continue only if the tool completed successfully and returned the requested sector plus a non-empty tower_id and verified telemetry/business status. If OSS returns `tool_status: ERROR`, required fields are absent, or evidence is ambiguous, STOP: do not invoke BSS or NOC using guessed or stale values. State that diagnosis is incomplete and request human NOC triage.
+3. **Step 2 — BSS decision (when subscriber ID is present):** Only after successful OSS evidence, route to `billing_sla_agent` with the subscriber_id, verified sector_id, and any mentioned rupee amount in `disputed_amount_inr`. If BSS returns `tool_status: ERROR` or `business_decision_completed: false`, state that no SLA decision was completed. Do not infer eligibility, compensation, or escalation_required from missing output.
+4. **Step 3 — NOC escalation:** Invoke `noc_escalation_agent` only when Step 1 supplied a verified tower_id and either telemetry independently confirms CRITICAL_HARDWARE_FAULT / an actionable Enterprise B2B outage, or a successful BSS decision explicitly returned `escalation_required: true`. A failed BSS decision alone is not an escalation trigger. Pass only the verified sector_id and tower_id from OSS.
+5. **NOC outcome:** Only report a ticket ID, OPEN status, or assigned queue after `tool_status: SUCCESS` and `ticket_created: true`. For `ticket_outcome: UNKNOWN`, state that creation is unconfirmed and require human ledger reconciliation before retry. Never fabricate ticket details or claim that no ticket exists when the outcome is unknown.""",
     sub_agents=[
         network_telemetry_agent,
         billing_sla_agent,
