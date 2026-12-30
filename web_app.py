@@ -10,7 +10,8 @@ import httpx
 
 BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("/")
 COOKIE_NAME = "adk_visitor_id"
-_VISITOR_ID_RE = re.compile(r"^[a-f0-9]{12}$")
+_VISITOR_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes", "on")
 
 allow_origins = [o.strip() for o in os.getenv("ALLOW_ORIGINS", "*").split(",") if o.strip()]
 adk_app = get_fast_api_app(agents_dir=".", web=True, allow_origins=allow_origins)
@@ -39,7 +40,13 @@ def _extract_visitor_id(headers: list[tuple[bytes, bytes]]) -> tuple[str, bool]:
             morsel = cookie.get(COOKIE_NAME)
             if morsel and _VISITOR_ID_RE.match(morsel.value):
                 return morsel.value, False
-    return uuid.uuid4().hex[:12], True
+    return uuid.uuid4().hex, True
+
+
+def _visitor_cookie_value(visitor_id: str) -> str:
+    """Build a browser-isolation cookie; enable Secure when served over HTTPS."""
+    secure_attribute = "; Secure" if COOKIE_SECURE else ""
+    return f"{COOKIE_NAME}={visitor_id}; Path=/; HttpOnly; SameSite=Lax{secure_attribute}"
 
 
 def _rewrite_user_path(path: str, visitor_id: str) -> str:
@@ -117,8 +124,7 @@ class VisitorSessionIsolationMiddleware:
         async def wrapped_send(message):
             if is_new and scope["type"] == "http" and message["type"] == "http.response.start":
                 resp_headers = list(message.get("headers", []))
-                cookie_val = f"{COOKIE_NAME}={visitor_id}; Path=/; HttpOnly; SameSite=Lax"
-                resp_headers.append((b"set-cookie", cookie_val.encode("latin-1")))
+                resp_headers.append((b"set-cookie", _visitor_cookie_value(visitor_id).encode("latin-1")))
                 message = dict(message)
                 message["headers"] = resp_headers
             await send(message)
