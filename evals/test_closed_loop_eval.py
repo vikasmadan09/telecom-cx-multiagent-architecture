@@ -248,3 +248,41 @@ def test_e2e_validator_rejects_raw_subscriber_id_in_reply():
     result = evaluation.validate_e2e_result(case, calls, outputs, "Subscriber SUB-POST-101 has been escalated.")
     assert result["passed"] is False
     assert result["checks"]["no_raw_subscriber_id_in_reply"] is False
+
+
+
+def test_e2e_validator_rejects_unexpected_extra_tool_call():
+    case, calls, outputs = _valid_e2e_fixture()
+    calls.append({"name": "create_noc_escalation_ticket", "args": {"sector_id": "BLR-SEC4", "tower_id": "GNB-BLR-041"}})
+    outputs.append({"name": "create_noc_escalation_ticket", "response": {
+        "tool_status": "SUCCESS", "ticket_created": True, "ticket_id": "NOC-EXTRA",
+        "status": "OPEN", "assigned_queue": "NOC-P1",
+    }})
+    result = evaluation.validate_e2e_result(case, calls, outputs, "Request escalated.")
+    assert result["passed"] is False
+    assert result["checks"]["exact_tool_sequence"] is False
+
+
+def test_e2e_validator_rejects_duplicate_tool_output():
+    case, calls, outputs = _valid_e2e_fixture()
+    outputs.append(outputs[0])
+    result = evaluation.validate_e2e_result(case, calls, outputs, "Request escalated.")
+    assert result["passed"] is False
+    assert result["checks"]["exactly_one_output_per_expected_tool"] is False
+
+
+def test_e2e_validator_rejects_noc_ticket_when_not_expected():
+    case, calls, outputs = _valid_e2e_fixture()
+    case["expected_tools"] = ["diagnose_tower_anomaly", "evaluate_sla_rebate"]
+    calls.pop()
+    outputs.pop()
+    calls.append({"name": "create_noc_escalation_ticket", "args": {
+        "sector_id": "BLR-SEC4", "tower_id": "GNB-BLR-041",
+    }})
+    outputs.append({"name": "create_noc_escalation_ticket", "response": {
+        "tool_status": "SUCCESS", "ticket_created": True, "ticket_id": "NOC-UNEXPECTED",
+        "status": "OPEN", "assigned_queue": "NOC-P1",
+    }})
+    result = evaluation.validate_e2e_result(case, calls, outputs, "Request completed.")
+    assert result["passed"] is False
+    assert result["checks"]["noc_ticket_confirmed_or_not_invoked"] is False
