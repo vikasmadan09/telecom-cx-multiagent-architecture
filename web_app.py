@@ -94,8 +94,9 @@ class VisitorSessionIsolationMiddleware:
                 data = json.loads(raw_body)
                 if isinstance(data, dict):
                     # Never trust a caller-supplied ADK user identity; bind runs to this browser.
-                    if "user_id" in data:
-                        data["user_id"] = visitor_id
+                    # Always set the identity, including when the caller omits it and ADK's
+                    # default identity would otherwise be used.
+                    data["user_id"] = visitor_id
                     if "userId" in data:
                         data["userId"] = visitor_id
                     raw_body = json.dumps(data).encode("utf-8")
