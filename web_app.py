@@ -56,6 +56,20 @@ def _rewrite_user_path(path: str, visitor_id: str) -> str:
     return re.sub(r"(/users/)[^/]+", lambda match: match.group(1) + visitor_id, path)
 
 
+def _rewrite_run_body(raw_body: bytes, visitor_id: str) -> bytes:
+    """Bind an ADK run request to the visitor identity, regardless of caller input."""
+    try:
+        data = json.loads(raw_body)
+    except (ValueError, UnicodeDecodeError):
+        return raw_body
+    if not isinstance(data, dict):
+        return raw_body
+    data["user_id"] = visitor_id
+    if "userId" in data:
+        data["userId"] = visitor_id
+    return json.dumps(data).encode("utf-8")
+
+
 class VisitorSessionIsolationMiddleware:
     """ASGI middleware that isolates ADK Web UI sessions per browser via an HttpOnly cookie."""
 
@@ -89,19 +103,7 @@ class VisitorSessionIsolationMiddleware:
                 else:
                     more_body = False
 
-            raw_body = b"".join(body_chunks)
-            try:
-                data = json.loads(raw_body)
-                if isinstance(data, dict):
-                    # Never trust a caller-supplied ADK user identity; bind runs to this browser.
-                    # Always set the identity, including when the caller omits it and ADK's
-                    # default identity would otherwise be used.
-                    data["user_id"] = visitor_id
-                    if "userId" in data:
-                        data["userId"] = visitor_id
-                    raw_body = json.dumps(data).encode("utf-8")
-            except (ValueError, UnicodeDecodeError):
-                pass
+            raw_body = _rewrite_run_body(b"".join(body_chunks), visitor_id)
 
             updated_headers = [
                 (k, v) for k, v in headers if k.lower() != b"content-length"
