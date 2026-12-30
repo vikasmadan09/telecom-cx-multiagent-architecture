@@ -17,7 +17,7 @@
         "plan_type": "POSTPAID_FIBER",
         "monthly_rental_inr": 1500,
         "outage_hours": 28,
-        "status": "SIGNIFICANT_OUTAGE"
+        "tower_status": "SIGNIFICANT_OUTAGE"
       },
       "expected_output": {
         "decision_status": "APPROVED_NEXT_BILL_REBATE",
@@ -45,7 +45,7 @@
         "plan_type": "PREPAID",
         "monthly_rental_inr": 299,
         "outage_hours": 28,
-        "status": "SIGNIFICANT_OUTAGE"
+        "tower_status": "SIGNIFICANT_OUTAGE"
       },
       "expected_output": {
         "decision_status": "APPROVED_PREPAID_VALIDITY_EXT",
@@ -73,7 +73,7 @@
         "plan_type": "POSTPAID_FIBER",
         "monthly_rental_inr": 999,
         "outage_hours": 6.5,
-        "status": "SIGNIFICANT_OUTAGE"
+        "tower_status": "SIGNIFICANT_OUTAGE"
       },
       "expected_output": {
         "decision_status": "SNO_LOGGED_NO_REBATE_DUE",
@@ -115,7 +115,7 @@
         "plan_type": "ENTERPRISE_B2B",
         "monthly_rental_inr": 25000,
         "outage_hours": 8,
-        "status": "CRITICAL_HARDWARE_FAULT"
+        "tower_status": "CRITICAL_HARDWARE_FAULT"
       },
       "expected_output": {
         "decision_status": "ESCALATED_B2B_MSA_HANDOFF",
@@ -158,7 +158,7 @@
         "plan_type": "POSTPAID_FIBER",
         "monthly_rental_inr": 1500,
         "outage_hours": 28,
-        "status": "SIGNIFICANT_OUTAGE"
+        "tower_status": "SIGNIFICANT_OUTAGE"
       },
       "expected_output": {
         "decision_status": "ESCALATED_B2B_MSA_HANDOFF",
