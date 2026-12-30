@@ -62,8 +62,8 @@ sequenceDiagram
     MCP-->>OSS: Trimmed KPIs (28h Outage, 5.2% UL-PDR, >4h TRAI SNO)
     OSS-->>Sup: Root cause verified (Fiber backhaul cut)
     Sup->>BSS: Delegate TRAI SLA evaluation (SUB-POST-101, 28h)
-    BSS->>MCP: evaluate_sla_rebate(SUB-POST-101, BLR-SEC4) [Bearer JWT]
-    MCP->>API: POST /api/v1/bss/sla-rebate [Deterministic Policy Engine]
+    BSS->>MCP: evaluate_sla_rebate(SUB-POST-101, BLR-SEC4) [shared demo Bearer token; opaque token, not JWT]
+    MCP->>API: POST /api/v1/bss/sla-rebate [Simulated Policy Engine]
     API-->>MCP: APPROVED_NEXT_BILL_REBATE (INR 50.00, No Cash)
     MCP-->>BSS: Policy decision + audit ledger ID
     BSS-->>Sup: Rebate approved
@@ -87,10 +87,10 @@ telecom-cx-agent/
 ├── docs/
 │   ├── HLD.md                     # Two-Track High-Level Design & NFRs
 │   ├── ADR.md                     # 6 Architecture Decision Records (Trade-offs)
-│   └── LLD.md                     # Sequence Flows & TRAI QoS 2024/2026 Matrix
+│   └── LLD.md                     # Sequence Flows & Regulatory Scope and Demo Policy Boundary
 ├── specs/
-│   ├── openapi.yaml               # Locked REST Contract (Single Source of Truth)
-│   ├── mcp_tools.schema.json      # Strict MCP Tool Input/Output Schemas
+│   ├── openapi.yaml               # Published REST API Contract (checked against FastAPI schemas)
+│   ├── mcp_tools.schema.json      # Published MCP Tool Input/Output Schemas
 │   └── acceptance_specs.md        # Given/When/Then Behavioral & Guardrail Specs
 ├── evals/
 │   ├── closed_loop_eval.py        # Tier-1 Policy Gate, --e2e ADK+MCP, & Tier-2 LLM Judge
@@ -104,7 +104,7 @@ telecom-cx-agent/
 ├── deploy/
 │   └── k8s/
 │       ├── deployments.yaml       # 3-tier GKE Deployments & Services
-│       └── network-policy.yaml    # Zero-Trust Pod Ingress Isolation
+│       └── network-policy.yaml    # Ingress NetworkPolicy Segmentation (reference only)
 ├── Dockerfile                     # Single-container runtime (Backend + MCP + ADK UI)
 └── start.sh                       # Readiness-aware process supervisor
 ```
