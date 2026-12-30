@@ -14,7 +14,7 @@ from fastapi.responses import HTMLResponse, PlainTextResponse
 from pydantic import BaseModel, Field, field_validator
 
 DB_PATH = "telecom_oss_bss.db"
-GOLDEN_DATASET_PATH = Path("evals/golden_dataset.json")
+RUNTIME_OBSERVATIONS_PATH = Path("evals/runtime_observations.jsonl")
 IST = timezone(timedelta(hours=5, minutes=30))
 
 AUTO_APPROVAL_CAP_INR = 500.0
@@ -73,31 +73,20 @@ def live_harvest_exception(
     decision_status: str,
     reason: str,
 ) -> None:
-    """Scrub PII and record live edge cases into evals/golden_dataset.json without evicting SPEC entries."""
+    """Append a scrubbed simulated-runtime observation; never mutate the curated golden dataset."""
+    observation = {
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "source": "SIMULATED_DEMO_RUNTIME",
+        "category": category,
+        "sector_id": sector_id,
+        "subscriber_masked": mask_subscriber_id(subscriber_id),
+        "decision_status": decision_status,
+        "learned_rule": reason,
+    }
     with _harvest_lock:
-        GOLDEN_DATASET_PATH.parent.mkdir(parents=True, exist_ok=True)
-        existing: list[dict] = []
-        if GOLDEN_DATASET_PATH.exists():
-            try:
-                existing = json.loads(GOLDEN_DATASET_PATH.read_text())
-            except (json.JSONDecodeError, OSError):
-                existing = []
-
-        spec_entries = [e for e in existing if "spec_id" in e]
-        live_entries = [e for e in existing if "spec_id" not in e]
-
-        live_entries.append({
-            "timestamp": datetime.now(timezone.utc).isoformat(),
-            "source": "LIVE_PRODUCTION_TRAFFIC",
-            "category": category,
-            "sector_id": sector_id,
-            "subscriber_masked": mask_subscriber_id(subscriber_id),
-            "decision_status": decision_status,
-            "learned_rule": reason,
-        })
-
-        combined = spec_entries + live_entries[-25:]
-        GOLDEN_DATASET_PATH.write_text(json.dumps(combined, indent=2))
+        RUNTIME_OBSERVATIONS_PATH.parent.mkdir(parents=True, exist_ok=True)
+        with RUNTIME_OBSERVATIONS_PATH.open("a", encoding="utf-8") as stream:
+            stream.write(json.dumps(observation) + "\n")
 
 
 @contextmanager
