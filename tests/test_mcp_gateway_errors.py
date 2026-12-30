@@ -283,3 +283,30 @@ def test_openapi_documents_backend_health_and_uncertain_noc_outcome():
     assert '"503":' in spec
     assert "ticket creation outcome may be unknown" in spec
     assert "Tower does not belong to the supplied sector" in spec
+
+
+def test_published_openapi_response_schemas_match_fastapi_models():
+    import yaml
+    from pathlib import Path
+    from backend import app
+
+    published = yaml.safe_load(
+        (Path(__file__).resolve().parents[1] / "specs" / "openapi.yaml").read_text()
+    )
+    generated = app.openapi()
+    published_schemas = published["components"]["schemas"]
+    generated_schemas = generated["components"]["schemas"]
+
+    for schema_name in (
+        "TowerTelemetryResponse",
+        "SlaRebateRequest",
+        "SlaRebateResponse",
+        "NocTicketRequest",
+        "NocTicketResponse",
+    ):
+        assert published_schemas[schema_name]["required"] == generated_schemas[schema_name]["required"]
+        assert set(published_schemas[schema_name]["properties"]) == set(
+            generated_schemas[schema_name]["properties"]
+        )
+
+    assert published["paths"]["/healthz"]["get"]["operationId"] == "getBackendHealth"
