@@ -86,7 +86,7 @@ def mask_pii(identifier: str) -> str:
 
 @mcp.tool()
 async def diagnose_tower_anomaly(sector_id: str) -> dict:
-    """Queries OSS telemetry for a metro sector, strips noisy RF logs, and evaluates 5G latency (<=50ms), uplink packet drop (<=2%), PRB load (<=90%), and TRAI 4-hr SNO status."""
+    """Queries synthetic OSS telemetry, trims verbose RF diagnostics, and reports illustrative KPI thresholds and the demo outage indicator. These are not regulatory determinations."""
     clean_sector = sector_id.strip().upper()
     logger.info("OSS Tool Invoked: diagnose_tower_anomaly(sector_id=%s)", clean_sector)
 
@@ -136,7 +136,7 @@ async def evaluate_sla_rebate(
     sector_id: str,
     disputed_amount_inr: float = 0.0,
 ) -> dict:
-    """Executes deterministic TRAI QoS 2024/2026 policy check for Prepaid validity extension or Postpaid next-bill proportional rent rebate (triggered >24h outage)."""
+    """Executes the local deterministic simulated policy for prepaid validity-extension or postpaid next-bill rebate scenarios. It does not determine statutory eligibility or connect to billing systems."""
     clean_sub = subscriber_id.strip().upper()
     clean_sector = sector_id.strip().upper()
     logger.info("BSS Tool Invoked: evaluate_sla_rebate(subscriber=%s, sector=%s)", mask_pii(clean_sub), clean_sector)
@@ -176,7 +176,7 @@ async def create_noc_escalation_ticket(
     severity: Literal["P1", "P2", "P3"],
     summary: str,
 ) -> dict:
-    """Opens a Tier-2 NOC engineering ticket (10-hr MTTR benchmark) when a Significant Network Outage (>4h) or hardware fault occurs."""
+    """Creates a simulated Tier-2 NOC ticket using the demo severity and routing rules; the 10-hour target is illustrative, not a statutory service-level commitment."""
     payload = {
         "sector_id": sector_id.strip().upper(),
         "tower_id": tower_id.strip().upper(),
