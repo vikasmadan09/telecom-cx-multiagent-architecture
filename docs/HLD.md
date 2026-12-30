@@ -13,7 +13,7 @@ This repository separates the **implemented local reference POC (`Track A`)** fr
 ```text
 ====================================================================================================
 TRACK A: IMPLEMENTED LOCAL POC                     | TRACK B: CONCEPTUAL ENTERPRISE GECX TARGET
-(Built & Running Live via ADK + FastMCP + FastAPI)| (How a Telco Maps Track A onto Google GECX)
+(Local reference POC; synthetic data)| (How a Telco Maps Track A onto Google GECX)
 ====================================================================================================
                                                   |
 [1. CHANNEL & CONVERSATIONAL AGENT]               | [1. TELEPHONY & CX AGENT STUDIO]
@@ -24,20 +24,20 @@ TRACK A: IMPLEMENTED LOCAL POC                     | TRACK B: CONCEPTUAL ENTERPR
                                                   | • Memorystore Redis (Multi-Pod Session State)
                                                   |
 [2. TOOL & LEGACY INTEGRATION GATEWAY]            | [2. SHARED MCP & ENTERPRISE API LAYER]
-• Streamable HTTP FastMCP Server (:8001)          | • Identical FastMCP Server & OpenAPI Specs
+• Streamable HTTP FastMCP Server (:8001)          | • Enterprise API / MCP contracts to be designed
 • Strips verbose gNodeB RF logs (~45% token save) | • GKE / Cloud Run Pods (Zero-Trust K8s
 • Shared local-demo service token & PII masking    |   NetworkPolicy: Default-Deny Egress)
 • FastAPI OSS/BSS/NOC + SQLite Ledger (:8000)     | • Cloud SQL PostgreSQL (ACID Billing Ledger)
                                                   |
 [3. AGENT ASSIST & HUMAN ESCALATION]              | [3. GECX AGENT ASSIST DESKTOP OVERLAY]
 • Escalation Sub-Agent creates SQLite P1/P2 NOC   | • Warm SIP Transfer + UUI Context Headers
-  Ticket (10h TRAI MTTR target) & outputs clean   | • Embedded <agent-assist-ui-modules> in
+  Ticket (10h demo MTTR target) & outputs clean   | • Embedded <agent-assist-ui-modules> in
   Markdown Warm-Handoff Card (PII masked)         |   Genesys/Salesforce + Cloud Run UI Connector
                                                   |
 [4. INSIGHTS, OBSERVABILITY & CLOSED-LOOP EVAL]   | [4. CX INSIGHTS & CONTINUOUS LEARNING]
 • Prometheus /metrics + Built-in /insights UI +   | • GECX Conversational Insights + BigQuery
   exportable Grafana JSON dashboard               | • 5% Baseline + 100% Exception Log Sampler
-• Tier-1 Code Evals + Tier-2 Flash-Lite LLM Judge | • Weekly CX Ops Human SME Review Queue
+• Tier-1 deterministic policy baseline + Tier-2 Gemini judge | • Weekly CX Ops Human SME Review Queue
 • Live exception hook auto-harvests PII-scrubbed  | • CI/CD Eval Gate & 10% Canary Rollout
   edge cases into evals/golden_dataset.json       |
 ====================================================================================================
@@ -47,11 +47,11 @@ TRACK A: IMPLEMENTED LOCAL POC                     | TRACK B: CONCEPTUAL ENTERPR
 
 ## 3. Closed-Loop Evaluation & Continuous Learning Pipeline
 
-1. **Exception-Based Log Harvesting (Implemented Live in `backend.py` & `closed_loop_eval.py`):**
+1. **Evidence Harvesting (Implemented in `backend.py` & `closed_loop_eval.py`):**
    - Runtime observations are written to `runtime_observations.jsonl`; deterministic evaluation findings are written to `harvested_candidates.jsonl`. Neither file changes the curated golden baseline. Candidate promotion requires an explicitly approved, separately authored schema-v2 test case.
    - *Enterprise GECX Extension (Track B):* Adds a **5% random sampler** across healthy voice/chat calls in BigQuery and captures explicit customer thumbs-down signals from the channel UI.
 2. **Tiered Cost-Optimized Evaluation (Implemented in `evals/closed_loop_eval.py`):**
-   - **Tier 1 (100% Automated Runs — Zero LLM Cost):** Deterministic Python/JSON assertions verifying SDD acceptance specs (`SPEC-01` through `SPEC-05`), HTTP `409` idempotency, and `INR 500` financial caps.
+   - **Tier 1 (Deterministic Policy Baseline):** Compares the pure `policy_engine.py` decision output against each curated golden case. HTTP integration, idempotency, and agent orchestration are separate test concerns; they must not be inferred from this unit-level tier.
    - **Tier 2 (Sampled / Anomalous Traces — Low Cost):** Lightweight **Gemini LLM-as-a-Judge** scoring evidence groundedness against the supplied simulated-policy trace (`1–5` rubric). It is not a legal or regulatory auditor.
    - **Tier 3 (Human-in-the-Loop — Enterprise GECX Blueprint):** Weekly CX Operations review of flagged edge cases before promoting new regression scenarios to CI/CD.
 
@@ -64,7 +64,7 @@ TRACK A: IMPLEMENTED LOCAL POC                     | TRACK B: CONCEPTUAL ENTERPR
 - The `INR 500` ceiling is a demo control, not a TRAI-mandated threshold.
 - Telemetry KPI values are seeded examples; they are not live measurements or a complete QoS compliance calculation.
 - See [Regulatory Scope](REGULATORY_SCOPE.md) before interpreting the scenarios.
-- **Zero-Trust Security & Financial Guardrails:** A shared static local-demo Bearer token is checked on BSS/NOC writes; it is not JWT validation or end-user authentication; MSISDNs/subscriber IDs masked in logs and `/insights`; deterministic `INR 500` auto-approval ceiling; SQLite `UNIQUE(subscriber_id, sector_id, claim_date)` idempotency lock (`HTTP 409`).
+- **Demo security boundary:** A shared static local-demo Bearer token is checked on BSS/NOC write endpoints using constant-time comparison. It is not JWT validation, subscriber identity propagation, per-user authorization, or a production zero-trust implementation. OSS reads, metrics and the insights page are not authenticated in this local POC. Subscriber identifiers are masked in selected logs and dashboard output; this is not a complete PII governance control. The demo policy has an INR 500 human-review ceiling and a SQLite uniqueness constraint for one claim per subscriber/sector/date.
 
 ### Enterprise Telephony & Multi-Pod Benchmarks (Track B Blueprint)
 - **Voice Streaming Latency:** `< 800 ms` p95 target when integrated with Genesys/Avaya SIP trunks (Track A operates over asynchronous text chat).
