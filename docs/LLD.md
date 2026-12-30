@@ -33,18 +33,18 @@ Subscriber / UI      Supervisor Agent       OSS Telemetry Agent      BSS SLA Age
 
 ## 2. Simulated Policy Profile (Not a TRAI Compliance Matrix)
 
-*Formula (`backend.py`):*
-- `outage_hours <= 4.0` → Not an SNO.
-- `4.0 < outage_hours <= 24.0` → SNO logged for 10-hr MTTR tracking; zero retail rebate due.
-- `outage_hours > 24.0` → Mandatory rebate where `billable_days = int(outage_hours // 24) + (1 if (outage_hours % 24) > 12.0 else 0)` (e.g., `28.0h` = `1 full day` + `4h remainder` = `1 billable day`; `38.0h` = `2 billable days`), credited within 7 days.
+The pure deterministic policy engine in `policy_engine.py` illustrates separation of model reasoning from business decisions. Inputs are plan type, monthly rental, a seeded sector-level outage duration/status, and a disputed amount. Outputs include decision status, demo eligible-day count, compensation description, escalation flag, and policy reason.
 
-| Plan Type (`plan_type`) | Verified Outage | Fault Severity | Engine Status | Deterministic Compensation | Escalation / NOC? |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Any (`PREPAID` / `POSTPAID_FIBER`) | `<= 4.0 hrs` | `HEALTHY` / `DEGRADED` | `REJECTED_BELOW_SNO_THRESHOLD` | None (Shares live 5G latency/PRB KPIs) | **No** |
-| Retail (`PREPAID` / `POSTPAID_FIBER`) | `4.1 to 24.0 hrs` | `SIGNIFICANT_OUTAGE` | `SNO_LOGGED_NO_REBATE_DUE` | None under TRAI 24-hr rule; logs 10-hr MTTR tracking | **No** (Optional NOC) |
-| `PREPAID` | `> 24.0 hrs` (e.g., `28h` = 1d) | `SIGNIFICANT_OUTAGE` | `APPROVED_PREPAID_VALIDITY_EXT` | **+N Days Plan Validity Extension** (within 7 days) | **No** |
-| `POSTPAID_FIBER` | `> 24.0 hrs` (e.g., `28h` = 1d) | `SIGNIFICANT_OUTAGE` | `APPROVED_NEXT_BILL_REBATE` | **Proportional Rent Rebate** (`(rent/30)*N`, e.g., `INR 50.00`, cap `INR 500`) | **No** (`>INR 500` escalates) |
-| `ENTERPRISE_B2B` or Hardware Fault | `> 4.0 hrs` (MSA SLA) | `CRITICAL_HARDWARE_FAULT` | `ESCALATED_B2B_MSA_HANDOFF` | Provisional 5% B2B MSA credit + **P1 NOC Ticket** | **Yes** (Agent Assist Card) |
+| Scenario | Demo behaviour |
+|---|---|
+| Outage at or below 4 hours | Returns `REJECTED_BELOW_SNO_THRESHOLD` |
+| Retail outage above 4 and up to 24 hours | Records a simulated boundary outcome without retail compensation |
+| Retail outage above 24 hours | Uses a simplified duration formula for postpaid rebate or prepaid validity extension |
+| Enterprise or critical hardware fault | Flags provisional MSA handling and P1 human escalation |
+| Requested amount above INR 500 | Blocks the simulated request and requires human review |
+| Calculated rebate above INR 500 | Blocks the simulated rebate and requires human review |
+
+**Known limitations:** the current model does not ingest outage start/end timestamps, split outage duration by calendar day, aggregate cells in a district or LSA, determine affected subscriber populations, evaluate force-majeure exclusions, or implement regulatory reporting. A single sector-level fixture cannot establish a statutory SNO. Do not use it to calculate real customer compensation. See [Regulatory Scope](REGULATORY_SCOPE.md).
 
 ## 3. Live Telemetry (`Prometheus /metrics` & `/insights` -> `CX Insights` Mapping)
 
