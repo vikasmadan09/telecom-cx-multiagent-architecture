@@ -1,4 +1,4 @@
-# Low-Level Design (LLD): Sequence Flow, TRAI Matrix, Observability & Evals
+# Low-Level Design (LLD): Runtime Flow, Simulated Policy, Observability & Evaluation
 
 ## 1. End-to-End Runtime & Closed-Loop Sequence Diagram
 
@@ -31,7 +31,7 @@ Subscriber / UI      Supervisor Agent       OSS Telemetry Agent      BSS SLA Age
       |  Rebate / Handoff   |                        |                     |                              |
 ```
 
-## 2. Deterministic TRAI QoS 2024/2026 Compensation Matrix (BSS Engine)
+## 2. Simulated Policy Profile (Not a TRAI Compliance Matrix)
 
 *Formula (`backend.py`):*
 - `outage_hours <= 4.0` → Not an SNO.
