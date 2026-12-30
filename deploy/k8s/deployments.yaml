@@ -1,16 +1,27 @@
 apiVersion: v1
 kind: Namespace
 metadata:
-  name: telecom-gecx-prod
+  name: telecom-gecx-reference
 ---
-# 1. Enterprise OSS/BSS/NOC Backend Deployment (:8000)
+# Reference-only single-replica backend: SQLite and process-local metrics are not horizontally scalable.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: telecom-backend-data
+  namespace: telecom-gecx-reference
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 1Gi
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: oss-bss-backend
-  namespace: telecom-gecx-prod
+  namespace: telecom-gecx-reference
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: oss-bss-backend
@@ -21,10 +32,36 @@ spec:
     spec:
       containers:
         - name: backend
-          image: gcr.io/PROJECT_ID/telecom-cx-agent:v3.1
+          image: gcr.io/PROJECT_ID/telecom-cx-agent:REFERENCE_TAG
           command: ["uvicorn", "backend:app", "--host", "0.0.0.0", "--port", "8000"]
+          env:
+            - name: TELECOM_DB_PATH
+              value: "/var/lib/telecom/telecom_oss_bss.db"
+            - name: TELECOM_RUNTIME_OBSERVATIONS_PATH
+              value: "/var/lib/telecom/runtime_observations.jsonl"
+            - name: TELECOM_DEMO_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: telecom-demo-service-auth
+                  key: token
           ports:
-            - containerPort: 8000
+            - name: http
+              containerPort: 8000
+          volumeMounts:
+            - name: backend-data
+              mountPath: /var/lib/telecom
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /metrics
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
           resources:
             requests:
               cpu: "250m"
@@ -32,27 +69,30 @@ spec:
             limits:
               cpu: "500m"
               memory: "512Mi"
+      volumes:
+        - name: backend-data
+          persistentVolumeClaim:
+            claimName: telecom-backend-data
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: oss-bss-backend
-  namespace: telecom-gecx-prod
+  namespace: telecom-gecx-reference
 spec:
   selector:
     app: oss-bss-backend
   ports:
     - port: 8000
-      targetPort: 8000
+      targetPort: http
 ---
-# 2. Decoupled FastMCP Tool & Security Gateway (:8001)
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: fastmcp-gateway
-  namespace: telecom-gecx-prod
+  namespace: telecom-gecx-reference
 spec:
-  replicas: 2
+  replicas: 1
   selector:
     matchLabels:
       app: fastmcp-gateway
@@ -63,34 +103,57 @@ spec:
     spec:
       containers:
         - name: mcp-gateway
-          image: gcr.io/PROJECT_ID/telecom-cx-agent:v3.1
+          image: gcr.io/PROJECT_ID/telecom-cx-agent:REFERENCE_TAG
           command: ["python3", "mcp_server.py"]
           env:
             - name: TELECOM_BACKEND_URL
               value: "http://oss-bss-backend:8000"
+            - name: TELECOM_DEMO_BEARER_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: telecom-demo-service-auth
+                  key: token
           ports:
-            - containerPort: 8001
+            - name: http
+              containerPort: 8001
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "100m"
+              memory: "128Mi"
+            limits:
+              cpu: "300m"
+              memory: "256Mi"
 ---
 apiVersion: v1
 kind: Service
 metadata:
   name: fastmcp-gateway
-  namespace: telecom-gecx-prod
+  namespace: telecom-gecx-reference
 spec:
   selector:
     app: fastmcp-gateway
   ports:
     - port: 8001
-      targetPort: 8001
+      targetPort: http
 ---
-# 3. Google ADK Multi-Agent Orchestrator (:7860)
+# ADK uses in-memory sessions in this reference build: keep one replica.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: adk-orchestrator
-  namespace: telecom-gecx-prod
+  namespace: telecom-gecx-reference
 spec:
-  replicas: 3
+  replicas: 1
   selector:
     matchLabels:
       app: adk-orchestrator
@@ -101,15 +164,35 @@ spec:
     spec:
       containers:
         - name: adk-agent
-          image: gcr.io/PROJECT_ID/telecom-cx-agent:v3.1
-          command: ["adk", "web", "--host", "0.0.0.0", "--port", "7860"]
+          image: gcr.io/PROJECT_ID/telecom-cx-agent:REFERENCE_TAG
+          command: ["uvicorn", "web_app:app", "--host", "0.0.0.0", "--port", "7860"]
           env:
             - name: TELECOM_MCP_URL
               value: "http://fastmcp-gateway:8001/mcp"
+            - name: TELECOM_BACKEND_URL
+              value: "http://oss-bss-backend:8000"
             - name: GOOGLE_API_KEY
               valueFrom:
                 secretKeyRef:
                   name: gemini-api-secret
                   key: GOOGLE_API_KEY
           ports:
-            - containerPort: 7860
+            - name: http
+              containerPort: 7860
+          readinessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "256Mi"
+            limits:
+              cpu: "1"
+              memory: "1Gi"

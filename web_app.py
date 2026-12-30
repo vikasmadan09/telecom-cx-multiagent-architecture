@@ -10,7 +10,8 @@ import httpx
 
 BACKEND_URL = os.getenv("TELECOM_BACKEND_URL", "http://localhost:8000").rstrip("/")
 COOKIE_NAME = "adk_visitor_id"
-_VISITOR_ID_RE = re.compile(r"^[a-f0-9]{12}$")
+_VISITOR_ID_RE = re.compile(r"^[a-f0-9]{32}$")
+COOKIE_SECURE = os.getenv("COOKIE_SECURE", "false").strip().lower() in ("1", "true", "yes", "on")
 
 allow_origins = [o.strip() for o in os.getenv("ALLOW_ORIGINS", "*").split(",") if o.strip()]
 adk_app = get_fast_api_app(agents_dir=".", web=True, allow_origins=allow_origins)
@@ -39,15 +40,34 @@ def _extract_visitor_id(headers: list[tuple[bytes, bytes]]) -> tuple[str, bool]:
             morsel = cookie.get(COOKIE_NAME)
             if morsel and _VISITOR_ID_RE.match(morsel.value):
                 return morsel.value, False
-    return uuid.uuid4().hex[:12], True
+    return uuid.uuid4().hex, True
+
+
+def _visitor_cookie_value(visitor_id: str) -> str:
+    """Build a browser-isolation cookie; enable Secure when served over HTTPS."""
+    secure_attribute = "; Secure" if COOKIE_SECURE else ""
+    return f"{COOKIE_NAME}={visitor_id}; Path=/; HttpOnly; SameSite=Lax{secure_attribute}"
 
 
 def _rewrite_user_path(path: str, visitor_id: str) -> str:
     """Rewrite ADK's default /users/user path segment to the visitor's isolated ID."""
-    path = path.replace("/users/user/", f"/users/{visitor_id}/")
-    if path.endswith("/users/user"):
-        path = path[: -len("/users/user")] + f"/users/{visitor_id}"
-    return path
+    # Enforce the cookie identity for every ADK user-scoped route, not only the default "user".
+    # This covers paths such as /apps/{app}/users/{user}/sessions and /users/{user}.
+    return re.sub(r"(/users/)[^/]+", lambda match: match.group(1) + visitor_id, path)
+
+
+def _rewrite_run_body(raw_body: bytes, visitor_id: str) -> bytes:
+    """Bind an ADK run request to the visitor identity, regardless of caller input."""
+    try:
+        data = json.loads(raw_body)
+    except (ValueError, UnicodeDecodeError):
+        return raw_body
+    if not isinstance(data, dict):
+        return raw_body
+    data["user_id"] = visitor_id
+    if "userId" in data:
+        data["userId"] = visitor_id
+    return json.dumps(data).encode("utf-8")
 
 
 class VisitorSessionIsolationMiddleware:
@@ -83,17 +103,7 @@ class VisitorSessionIsolationMiddleware:
                 else:
                     more_body = False
 
-            raw_body = b"".join(body_chunks)
-            try:
-                data = json.loads(raw_body)
-                if isinstance(data, dict):
-                    if data.get("user_id") == "user":
-                        data["user_id"] = visitor_id
-                    if data.get("userId") == "user":
-                        data["userId"] = visitor_id
-                    raw_body = json.dumps(data).encode("utf-8")
-            except (ValueError, UnicodeDecodeError):
-                pass
+            raw_body = _rewrite_run_body(b"".join(body_chunks), visitor_id)
 
             updated_headers = [
                 (k, v) for k, v in headers if k.lower() != b"content-length"
@@ -117,8 +127,7 @@ class VisitorSessionIsolationMiddleware:
         async def wrapped_send(message):
             if is_new and scope["type"] == "http" and message["type"] == "http.response.start":
                 resp_headers = list(message.get("headers", []))
-                cookie_val = f"{COOKIE_NAME}={visitor_id}; Path=/; HttpOnly; SameSite=Lax"
-                resp_headers.append((b"set-cookie", cookie_val.encode("latin-1")))
+                resp_headers.append((b"set-cookie", _visitor_cookie_value(visitor_id).encode("latin-1")))
                 message = dict(message)
                 message["headers"] = resp_headers
             await send(message)

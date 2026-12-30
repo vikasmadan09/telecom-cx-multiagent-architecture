@@ -1,4 +1,4 @@
-# Low-Level Design (LLD): Sequence Flow, TRAI Matrix, Observability & Evals
+# Low-Level Design (LLD): Runtime Flow, Simulated Policy, Observability & Evaluation
 
 ## 1. End-to-End Runtime & Closed-Loop Sequence Diagram
 
@@ -13,42 +13,57 @@ Subscriber / UI      Supervisor Agent       OSS Telemetry Agent      BSS SLA Age
       |                     |                        |--(3) MCP: diagnose_ |                              |
       |                     |                        |  tower_anomaly()    |                              |
       |                     |<-(4) OUTAGE: 28.0h     |                     |                              |
-      |                     |  (SNO >4h & >24h)------|                     |                              |
+      |                     |  (demo outage thresholds)------|                     |                              |
       |                     |                        |                     |                              |
       |                     |--(5) Route BSS SLA     |                     |                              |
       |                     |  evaluation----------->|-------------------->|                              |
       |                     |                        |                     |--(6) MCP: evaluate_          |
       |                     |                        |                     |  sla_rebate() [SQLite]       |
-      |                     |<-(7) Approved: 1d      |                     |                              |
-      |                     |  Bill Rebate INR 50----|---------------------|                              |
+      |                     |<-(7) Demo decision      |                     |                              |
+      |                     |  Policy result only----|---------------------|                              |
       |                     |                        |                     |                              |
       |                     |--(8) If Escalated: NOC |                     |                              |
       |                     |  Ticket + Agent Assist |                     |                              |
       |                     |  & Emit /metrics------>|-------------------->|----------------------------->|
       |                     |                        |                     |  • /metrics & /insights UI   |
-      |                     |                        |                     |  • Live Golden Dataset Hook  |
+      |                     |                        |                     |  • Runtime observation / candidate harvest  |
       |<-(9) Root Cause + --|                        |                     |                              |
       |  Rebate / Handoff   |                        |                     |                              |
 ```
 
-## 2. Deterministic TRAI QoS 2024/2026 Compensation Matrix (BSS Engine)
+## 2. Simulated Policy Profile (Not a TRAI Compliance Matrix)
 
-*Formula (`backend.py`):*
-- `outage_hours <= 4.0` → Not an SNO.
-- `4.0 < outage_hours <= 24.0` → SNO logged for 10-hr MTTR tracking; zero retail rebate due.
-- `outage_hours > 24.0` → Mandatory rebate where `billable_days = int(outage_hours // 24) + (1 if (outage_hours % 24) > 12.0 else 0)` (e.g., `28.0h` = `1 full day` + `4h remainder` = `1 billable day`; `38.0h` = `2 billable days`), credited within 7 days.
+The pure deterministic policy engine in `policy_engine.py` illustrates separation of model reasoning from business decisions. Inputs are plan type, monthly rental, a seeded sector-level outage duration/status, and a disputed amount. Outputs include decision status, demo eligible-day count, compensation description, escalation flag, and policy reason.
 
-| Plan Type (`plan_type`) | Verified Outage | Fault Severity | Engine Status | Deterministic Compensation | Escalation / NOC? |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| Any (`PREPAID` / `POSTPAID_FIBER`) | `<= 4.0 hrs` | `HEALTHY` / `DEGRADED` | `REJECTED_BELOW_SNO_THRESHOLD` | None (Shares live 5G latency/PRB KPIs) | **No** |
-| Retail (`PREPAID` / `POSTPAID_FIBER`) | `4.1 to 24.0 hrs` | `SIGNIFICANT_OUTAGE` | `SNO_LOGGED_NO_REBATE_DUE` | None under TRAI 24-hr rule; logs 10-hr MTTR tracking | **No** (Optional NOC) |
-| `PREPAID` | `> 24.0 hrs` (e.g., `28h` = 1d) | `SIGNIFICANT_OUTAGE` | `APPROVED_PREPAID_VALIDITY_EXT` | **+N Days Plan Validity Extension** (within 7 days) | **No** |
-| `POSTPAID_FIBER` | `> 24.0 hrs` (e.g., `28h` = 1d) | `SIGNIFICANT_OUTAGE` | `APPROVED_NEXT_BILL_REBATE` | **Proportional Rent Rebate** (`(rent/30)*N`, e.g., `INR 50.00`, cap `INR 500`) | **No** (`>INR 500` escalates) |
-| `ENTERPRISE_B2B` or Hardware Fault | `> 4.0 hrs` (MSA SLA) | `CRITICAL_HARDWARE_FAULT` | `ESCALATED_B2B_MSA_HANDOFF` | Provisional 5% B2B MSA credit + **P1 NOC Ticket** | **Yes** (Agent Assist Card) |
+| Scenario | Demo behaviour |
+|---|---|
+| Outage at or below 4 hours | Returns `REJECTED_BELOW_SNO_THRESHOLD` |
+| Retail outage above 4 and up to 24 hours | Records a simulated boundary outcome without retail compensation |
+| Retail outage above 24 hours | Uses a simplified duration formula for postpaid rebate or prepaid validity extension |
+| Enterprise or critical hardware fault | Flags provisional MSA handling and P1 human escalation |
+| Requested amount above INR 500 | Blocks the simulated request and requires human review |
+| Calculated rebate above INR 500 | Blocks the simulated rebate and requires human review |
 
-## 3. Live Telemetry (`Prometheus /metrics` & `/insights` -> `CX Insights` Mapping)
+**Known limitations:** the current model does not ingest outage start/end timestamps, split outage duration by calendar day, aggregate cells in a district or LSA, determine affected subscriber populations, evaluate force-majeure exclusions, or implement regulatory reporting. A single sector-level fixture cannot establish a statutory SNO. Do not use it to calculate real customer compensation. See [Regulatory Scope](REGULATORY_SCOPE.md).
+
+## 3. Persistence, Duplicate Claims & NOC Write Outcomes
+
+- **BSS duplicate-claim guardrail:** SQLite enforces `UNIQUE(subscriber_id, sector_id, claim_date)` for approved claims. A second matching claim returns HTTP `409`; it does not replay the original response. This prevents a second ledger insertion but is not an idempotency-key implementation.
+- **NOC ticket persistence:** successful tickets are stored in SQLite and can be retrieved from the local ticket ledger. The create endpoint currently has no caller-supplied idempotency key. Repeating a request can create another ticket.
+- **Ambiguous NOC write:** if the MCP gateway loses the response or receives an ambiguous server response, it returns `ticket_outcome: UNKNOWN`, disables automatic retry, and requires a human to reconcile the NOC ledger. It must not claim the ticket definitely was or was not created.
+- **Why no payload-hash key:** identical ticket payloads can represent separate real incidents. A payload hash alone would incorrectly collapse legitimate requests. A future idempotency design needs a stable incident/operation ID supplied by the orchestrator, persisted with a canonical payload hash and original response, plus explicit conflict behaviour if the same key is reused with a different payload.
+
+The current SQLite persistence and in-memory ADK sessions are single-node reference choices, not a distributed transaction or production-grade exactly-once guarantee.
+
+## 4. Process-Local Telemetry (`Prometheus /metrics` & `/insights`)
 
 - `telecom_oss_queries_total` -> Tracks OSS cell-tower anomaly diagnostic volume
-- `telecom_bss_evaluations_total` & `telecom_noc_tickets_total` -> Computes **CX Insights Containment Rate** (`(evaluations - escalations) / evaluations`)
-- `telecom_sla_rebates_inr_total` -> Tracks **Financial Leakage / Next-Bill Rebate Governance**
-- `telecom_guardrail_blocks_total` -> Tracks **Security & Prompt-Injection Cap Blocks (`> INR 500`)**
+- `telecom_bss_evaluations_total` & `telecom_noc_tickets_total` -> Inputs to a demo containment indicator; because counters are process-local and reset on restart, this is not a durable operational KPI.
+- `telecom_sla_rebates_inr_total` -> Tracks the amount represented by approved synthetic demo decisions; it does not measure real financial leakage or post actual billing credits.
+- `telecom_guardrail_blocks_total` -> Counts selected simulated approval-cap blocks; it is not a comprehensive prompt-injection detection metric.
+
+## 5. MCP Gateway HTTP Client Lifecycle
+
+The FastMCP gateway owns one shared `httpx.AsyncClient` for backend connection pooling. The client uses bounded connect (2s), read (5s), write (5s), and pool-acquisition (2s) timeouts, with a maximum of 50 connections and 20 keep-alive connections. A FastMCP lifespan hook closes the client during graceful server shutdown and clears the module reference.
+
+These settings bound ordinary backend calls; they do not guarantee recovery from process termination, network partitions, or ambiguous write outcomes. In particular, a NOC write with a lost response remains `UNKNOWN` and must be reconciled against the ticket ledger before retry. The lifecycle tests exercise client configuration and cleanup, not a full deployed MCP transport shutdown.

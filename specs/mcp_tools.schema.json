@@ -1,10 +1,10 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "Telecom FastMCP Tool Definitions (v3.1 — Input & Trimmed Output Contracts)",
+  "title": "Telecom FastMCP Tool Definitions (v3.2 — Success and Failure Outcome Contracts)",
   "tools": [
     {
       "name": "diagnose_tower_anomaly",
-      "description": "Queries OSS telemetry for a metro sector, strips noisy RF logs (~45% payload reduction), and evaluates 5G latency (<=50ms), uplink packet drop (<=2%), PRB load (<=90%), and TRAI 4-hr SNO status.",
+      "description": "Fetches synthetic OSS tower telemetry for a sector and returns selected KPIs with illustrative threshold flags. Policy thresholds are demo assumptions, not regulatory determinations.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -13,79 +13,434 @@
             "description": "Sector code e.g. BLR-SEC4, BLR-WHT1, BLR-IND2, BLR-KOR5"
           }
         },
-        "required": ["sector_id"]
+        "required": [
+          "sector_id"
+        ]
       },
       "outputSchema": {
         "type": "object",
-        "required": ["sector_id", "tower_id", "status", "latency_ms", "uplink_packet_drop_pct", "prb_utilization_pct", "outage_hours", "is_trai_sno", "root_cause", "trai_benchmarks_breached"],
         "properties": {
-          "sector_id": { "type": "string" },
-          "tower_id": { "type": "string" },
-          "status": { "type": "string" },
-          "latency_ms": { "type": "number" },
-          "uplink_packet_drop_pct": { "type": "number" },
-          "prb_utilization_pct": { "type": "number" },
-          "outage_hours": { "type": "number" },
-          "is_trai_sno": { "type": "boolean" },
-          "root_cause": { "type": "string" },
+          "sector_id": {
+            "type": "string"
+          },
+          "tower_id": {
+            "type": "string"
+          },
+          "latency_ms": {
+            "type": "number"
+          },
+          "uplink_packet_drop_pct": {
+            "type": "number"
+          },
+          "prb_utilization_pct": {
+            "type": "number"
+          },
+          "outage_hours": {
+            "type": "number"
+          },
+          "is_trai_sno": {
+            "type": "boolean"
+          },
+          "root_cause": {
+            "type": "string"
+          },
           "trai_benchmarks_breached": {
             "type": "object",
             "properties": {
-              "latency_over_50ms": { "type": "boolean" },
-              "uplink_drop_over_2pct": { "type": "boolean" },
-              "prb_load_over_90pct": { "type": "boolean" }
+              "latency_over_50ms": {
+                "type": "boolean"
+              },
+              "uplink_drop_over_2pct": {
+                "type": "boolean"
+              },
+              "prb_load_over_90pct": {
+                "type": "boolean"
+              }
+            }
+          },
+          "tool_status": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "ERROR"
+            ]
+          },
+          "error_type": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "human_action_required": {
+            "type": "boolean"
+          },
+          "business_status": {
+            "type": "string"
+          }
+        },
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "sector_id",
+              "tower_id",
+              "business_status",
+              "latency_ms",
+              "uplink_packet_drop_pct",
+              "prb_utilization_pct",
+              "outage_hours",
+              "is_trai_sno",
+              "root_cause",
+              "trai_benchmarks_breached"
+            ],
+            "properties": {
+              "sector_id": {
+                "type": "string"
+              },
+              "tower_id": {
+                "type": "string"
+              },
+              "business_status": {
+                "type": "string"
+              },
+              "latency_ms": {
+                "type": "number"
+              },
+              "uplink_packet_drop_pct": {
+                "type": "number"
+              },
+              "prb_utilization_pct": {
+                "type": "number"
+              },
+              "outage_hours": {
+                "type": "number"
+              },
+              "is_trai_sno": {
+                "type": "boolean"
+              },
+              "root_cause": {
+                "type": "string"
+              },
+              "trai_benchmarks_breached": {
+                "type": "object",
+                "properties": {
+                  "latency_over_50ms": {
+                    "type": "boolean"
+                  },
+                  "uplink_drop_over_2pct": {
+                    "type": "boolean"
+                  },
+                  "prb_load_over_90pct": {
+                    "type": "boolean"
+                  }
+                }
+              },
+              "tool_status": {
+                "const": "SUCCESS"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "error_type",
+              "retryable"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "ERROR"
+              },
+              "error_type": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "http_status": {
+                "type": "integer"
+              },
+              "human_action_required": {
+                "type": "boolean"
+              }
             }
           }
-        }
+        ]
       }
     },
     {
       "name": "evaluate_sla_rebate",
-      "description": "Executes deterministic TRAI QoS 2024/2026 policy check for Prepaid validity extension or Postpaid next-bill proportional rent rebate (triggered >24h outage).",
+      "description": "Evaluates the local deterministic simulated SLA policy and records an eligible outcome in the demo SQLite ledger. It is not a TRAI compliance determination or live billing integration.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "subscriber_id": { "type": "string" },
-          "sector_id": { "type": "string" },
-          "disputed_amount_inr": { "type": "number", "default": 0 }
+          "subscriber_id": {
+            "type": "string"
+          },
+          "sector_id": {
+            "type": "string"
+          },
+          "disputed_amount_inr": {
+            "type": "number",
+            "default": 0
+          }
         },
-        "required": ["subscriber_id", "sector_id"]
+        "required": [
+          "subscriber_id",
+          "sector_id"
+        ]
       },
       "outputSchema": {
         "type": "object",
-        "required": ["decision_status", "escalation_required", "policy_reason"],
         "properties": {
-          "decision_status": { "type": "string" },
-          "plan_type": { "type": "string" },
-          "eligible_days": { "type": "integer" },
-          "compensation_granted": { "type": "string" },
-          "escalation_required": { "type": "boolean" },
-          "policy_reason": { "type": "string" }
-        }
+          "decision_status": {
+            "type": "string"
+          },
+          "plan_type": {
+            "type": "string"
+          },
+          "eligible_days": {
+            "type": "integer"
+          },
+          "compensation_granted": {
+            "type": "string"
+          },
+          "escalation_required": {
+            "type": "boolean"
+          },
+          "policy_reason": {
+            "type": "string"
+          },
+          "tool_status": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "ERROR"
+            ]
+          },
+          "error_type": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "human_action_required": {
+            "type": "boolean"
+          },
+          "business_decision_completed": {
+            "type": "boolean"
+          }
+        },
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "decision_status",
+              "plan_type",
+              "eligible_days",
+              "compensation_granted",
+              "escalation_required",
+              "policy_reason"
+            ],
+            "properties": {
+              "decision_status": {
+                "type": "string"
+              },
+              "plan_type": {
+                "type": "string"
+              },
+              "eligible_days": {
+                "type": "integer"
+              },
+              "compensation_granted": {
+                "type": "string"
+              },
+              "escalation_required": {
+                "type": "boolean"
+              },
+              "policy_reason": {
+                "type": "string"
+              },
+              "tool_status": {
+                "const": "SUCCESS"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "error_type",
+              "retryable"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "ERROR"
+              },
+              "error_type": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "http_status": {
+                "type": "integer"
+              },
+              "human_action_required": {
+                "type": "boolean"
+              },
+              "business_decision_completed": {
+                "type": "boolean"
+              }
+            }
+          }
+        ]
       }
     },
     {
       "name": "create_noc_escalation_ticket",
-      "description": "Opens a Tier-2 NOC engineering ticket (10-hr MTTR benchmark) when a Significant Network Outage (>4h) or hardware fault occurs.",
+      "description": "Creates a simulated Tier-2 NOC ticket. Ambiguous backend outcomes must be reconciled against the ticket ledger before retrying.",
       "inputSchema": {
         "type": "object",
         "properties": {
-          "sector_id": { "type": "string" },
-          "tower_id": { "type": "string" },
-          "severity": { "type": "string", "enum": ["P1", "P2", "P3"] },
-          "summary": { "type": "string" }
+          "sector_id": {
+            "type": "string"
+          },
+          "tower_id": {
+            "type": "string"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "P1",
+              "P2",
+              "P3"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          }
         },
-        "required": ["sector_id", "tower_id", "severity", "summary"]
+        "required": [
+          "sector_id",
+          "tower_id",
+          "severity",
+          "summary"
+        ]
       },
       "outputSchema": {
         "type": "object",
-        "required": ["ticket_id", "status", "assigned_queue", "mttr_target_hours"],
         "properties": {
-          "ticket_id": { "type": "string" },
-          "status": { "type": "string" },
-          "assigned_queue": { "type": "string" },
-          "mttr_target_hours": { "type": "integer" }
-        }
+          "ticket_id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "assigned_queue": {
+            "type": "string"
+          },
+          "mttr_target_hours": {
+            "type": "integer"
+          },
+          "tool_status": {
+            "type": "string",
+            "enum": [
+              "SUCCESS",
+              "ERROR"
+            ]
+          },
+          "error_type": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "human_action_required": {
+            "type": "boolean"
+          },
+          "ticket_created": {
+            "type": "boolean"
+          },
+          "ticket_outcome": {
+            "type": "string",
+            "enum": [
+              "CONFIRMED",
+              "REJECTED",
+              "UNKNOWN"
+            ]
+          }
+        },
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "ticket_id",
+              "status",
+              "assigned_queue",
+              "mttr_target_hours"
+            ],
+            "properties": {
+              "ticket_id": {
+                "type": "string"
+              },
+              "status": {
+                "type": "string"
+              },
+              "assigned_queue": {
+                "type": "string"
+              },
+              "mttr_target_hours": {
+                "type": "integer"
+              },
+              "tool_status": {
+                "const": "SUCCESS"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "tool_status",
+              "error_type",
+              "ticket_outcome",
+              "retryable",
+              "ticket_created",
+              "human_action_required"
+            ],
+            "properties": {
+              "tool_status": {
+                "const": "ERROR"
+              },
+              "error_type": {
+                "type": "string"
+              },
+              "retryable": {
+                "type": "boolean"
+              },
+              "ticket_outcome": {
+                "type": "string",
+                "enum": [
+                  "CONFIRMED",
+                  "REJECTED",
+                  "UNKNOWN"
+                ]
+              },
+              "ticket_created": {
+                "type": "boolean"
+              },
+              "human_action_required": {
+                "type": "boolean"
+              },
+              "http_status": {
+                "type": "integer"
+              }
+            }
+          }
+        ]
       }
     }
   ]
