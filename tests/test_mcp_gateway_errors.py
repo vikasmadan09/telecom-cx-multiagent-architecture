@@ -81,7 +81,10 @@ def test_noc_unavailable_does_not_claim_ticket_created(monkeypatch):
     result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
     assert result["tool_status"] == "ERROR"
     assert result["ticket_created"] is False
+    assert result["ticket_outcome"] == "UNKNOWN"
+    assert result["retryable"] is False
     assert result["human_action_required"] is True
+    assert "may have been committed" in result["message"]
 
 
 def test_noc_success_confirms_ticket_created(monkeypatch):
@@ -138,6 +141,8 @@ def test_noc_missing_ticket_fields_fails_closed(monkeypatch):
     assert result["tool_status"] == "ERROR"
     assert result["error_type"] == "NOC_INVALID_RESPONSE"
     assert result["ticket_created"] is False
+    assert result["ticket_outcome"] == "UNKNOWN"
+    assert result["retryable"] is False
 
 
 @pytest.mark.parametrize("status_code", [401, 403, 409, 503])
@@ -166,4 +171,10 @@ def test_noc_http_rejections_never_claim_a_ticket(monkeypatch, status_code):
     assert result["http_status"] == status_code
     assert result["ticket_created"] is False
     assert result["human_action_required"] is True
-    assert result["retryable"] is (status_code >= 500)
+    assert result["retryable"] is False
+    if status_code >= 500:
+        assert result["ticket_outcome"] == "UNKNOWN"
+        assert result["error_type"] == "NOC_BACKEND_OUTCOME_UNKNOWN"
+    else:
+        assert result["ticket_outcome"] == "REJECTED"
+        assert result["error_type"] == "NOC_BACKEND_REJECTED_REQUEST"
