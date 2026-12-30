@@ -50,6 +50,8 @@ paths:
           description: Subscriber is not registered in the requested sector
         "401":
           description: Missing or invalid local-demo service token (not JWT validation)
+        "404":
+          description: Subscriber or sector was not found
         "409":
           description: Duplicate claim blocked by the SQLite uniqueness constraint for subscriber, sector and claim date
   /api/v1/noc/tickets:
@@ -71,8 +73,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/NocTicketResponse"
+        "400":
+          description: Tower does not belong to the supplied sector
         "401":
           description: Missing or invalid local-demo service token
+        "5XX":
+          description: Server error; ticket creation outcome may be unknown. Reconcile the NOC ledger before retrying.
+  /healthz:
+    get:
+      summary: Backend readiness check
+      operationId: getBackendHealth
+      responses:
+        "200":
+          description: SQLite database is reachable
+        "503":
+          description: Backend database is unavailable
   /metrics:
     get:
       summary: Prometheus telemetry scrape endpoint (CX Insights operational metrics)
