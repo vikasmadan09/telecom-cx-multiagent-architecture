@@ -56,7 +56,7 @@ async def diagnose_tower_anomaly(sector_id: str) -> dict:
     try:
         resp = await client.get(f"{BACKEND_URL}/api/v1/oss/towers/{clean_sector}")
         if resp.status_code >= 400:
-            return {"status": "ERROR", "error_type": "OSS_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "message": _extract_error_detail(resp)}
+            return {"tool_status": "ERROR", "error_type": "OSS_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "message": _extract_error_detail(resp)}
         raw_data = resp.json()
     except httpx.HTTPStatusError as exc:
         logger.error("OSS Backend HTTP error (%s): %s", exc.response.status_code, _extract_error_detail(exc.response))
@@ -67,7 +67,7 @@ async def diagnose_tower_anomaly(sector_id: str) -> dict:
 
     # Payload Trimming (ADR-002): Strip raw_rf_diagnostics to save LLM context tokens
     return {
-        "status": "SUCCESS",
+        "tool_status": "SUCCESS",
         "sector_id": raw_data["sector_id"],
         "tower_id": raw_data["tower_id"],
         "status": raw_data["status"],
