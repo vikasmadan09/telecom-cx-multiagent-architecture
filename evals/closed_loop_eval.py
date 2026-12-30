@@ -61,6 +61,7 @@ def _case_to_eval_spec(case: dict) -> dict:
         "expected_status": expected["decision_status"],
         "expected_escalation": expected["escalation_required"],
         "expected_output": expected,
+        "policy_input": case["policy_input"],
         "expected_tools": case["expected_tools"],
         "prompt": case["prompt"],
     }
@@ -98,66 +99,99 @@ def run_tier1_deterministic_evals() -> list[dict]:
     return results
 
 
+def _find_tool_response(tool_outputs: list[dict], tool_name: str) -> dict | None:
+    for item in tool_outputs:
+        if item.get("name") == tool_name and isinstance(item.get("response"), dict):
+            return item["response"]
+    return None
+
+
+def validate_e2e_result(case: dict, tool_calls: list[dict], tool_outputs: list[dict], final_text: str) -> dict:
+    """Validate actual tool outputs and response hygiene against the golden case."""
+    called_names = [item["name"] for item in tool_calls]
+    iterator = iter(called_names)
+    order_ok = all(expected in iterator for expected in case["expected_tools"])
+    output_names = [item["name"] for item in tool_outputs]
+    outputs_present = all(name in output_names for name in case["expected_tools"])
+    decision = _find_tool_response(tool_outputs, "evaluate_sla_rebate")
+    expected = case["expected_output"]
+    decision_mismatches = {}
+    if not isinstance(decision, dict):
+        decision_mismatches["evaluate_sla_rebate"] = "missing tool response"
+    else:
+        for key, expected_value in expected.items():
+            if decision.get(key) != expected_value:
+                decision_mismatches[key] = {
+                    "expected": expected_value,
+                    "actual": decision.get(key),
+                }
+    noc_valid = True
+    if "create_noc_escalation_ticket" in case["expected_tools"]:
+        ticket = _find_tool_response(tool_outputs, "create_noc_escalation_ticket")
+        noc_valid = bool(
+            ticket
+            and ticket.get("status") == "OPEN"
+            and ticket.get("ticket_id")
+            and ticket.get("assigned_queue")
+        )
+    reply_present = bool(final_text and final_text.strip())
+    raw_pii_leaked = any(
+        subscriber_id in final_text
+        for subscriber_id in ("SUB-POST-101", "SUB-PRE-202", "SUB-POST-303", "SUB-ENT-404")
+    )
+    passed = order_ok and outputs_present and not decision_mismatches and noc_valid and reply_present and not raw_pii_leaked
+    return {
+        "passed": passed,
+        "checks": {
+            "tool_order": order_ok,
+            "tool_outputs_present": outputs_present,
+            "policy_output_matches_baseline": not decision_mismatches,
+            "noc_ticket_valid": noc_valid,
+            "reply_present": reply_present,
+            "no_raw_subscriber_id_in_reply": not raw_pii_leaked,
+        },
+        "decision_mismatches": decision_mismatches,
+    }
+
+
 async def run_agent_e2e_evals(delay_seconds: float = 12.0) -> list[dict]:
-    """End-to-End Agent + FastMCP Evaluation: Verifies tool-call order and captures real agent replies."""
+    """End-to-end ADK + MCP checks against golden tool outputs and response hygiene."""
     from google.adk.runners import InMemoryRunner
     from google.genai import types
     from telecom_agent.agent import root_agent
 
     runner = InMemoryRunner(agent=root_agent, app_name="telecom-e2e-eval")
     e2e_results = []
-
     for idx, tc in enumerate(SPEC_CASES):
         if idx > 0 and delay_seconds > 0:
             await asyncio.sleep(delay_seconds)
-
-        for attempt in range(2):
-            session = await runner.session_service.create_session(
-                app_name=runner.app_name,
-                user_id="eval-runner",
-            )
-            msg = types.Content(role="user", parts=[types.Part.from_text(text=tc["prompt"])])
-
-            tool_calls: list[dict] = []
-            tool_outputs: list[dict] = []
-            final_text = ""
-
-            try:
-                async for event in runner.run_async(
-                    user_id="eval-runner",
-                    session_id=session.id,
-                    new_message=msg,
-                ):
-                    for fc in event.get_function_calls():
-                        if fc.name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
-                            tool_calls.append({"name": fc.name, "args": fc.args})
-                    for fr in event.get_function_responses():
-                        if fr.name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
-                            tool_outputs.append({"name": fr.name, "response": fr.response})
-                    if event.is_final_response() and event.content and event.content.parts:
-                        final_text = "".join(p.text for p in event.content.parts if getattr(p, "text", None))
-                break
-            except Exception as exc:
-                if attempt == 0 and ("429" in str(exc) or "RESOURCE_EXHAUSTED" in str(exc)):
-                    print(f"[RATE LIMIT] {tc['spec_id']} hit 429; waiting 30s before retry...")
-                    await asyncio.sleep(30.0)
-                else:
-                    raise
-
-        called_names = [c["name"] for c in tool_calls]
-        # Verify expected MCP tools were called in order (allowing sub-agent routing calls in between)
-        it = iter(called_names)
-        order_ok = all(expected in it for expected in tc["expected_tools"])
-
+        session = await runner.session_service.create_session(
+            app_name=runner.app_name, user_id="eval-runner"
+        )
+        msg = types.Content(role="user", parts=[types.Part.from_text(text=tc["prompt"])])
+        tool_calls: list[dict] = []
+        tool_outputs: list[dict] = []
+        final_text = ""
+        async for event in runner.run_async(
+            user_id="eval-runner", session_id=session.id, new_message=msg
+        ):
+            for fc in event.get_function_calls():
+                if fc.name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
+                    tool_calls.append({"name": fc.name, "args": fc.args})
+            for fr in event.get_function_responses():
+                if fr.name in ("diagnose_tower_anomaly", "evaluate_sla_rebate", "create_noc_escalation_ticket"):
+                    tool_outputs.append({"name": fr.name, "response": fr.response})
+            if event.is_final_response() and event.content and event.content.parts:
+                final_text = "".join(p.text for p in event.content.parts if getattr(p, "text", None))
+        validation = validate_e2e_result(tc, tool_calls, tool_outputs, final_text)
         e2e_results.append({
             "spec_id": tc["spec_id"],
             "description": tc["description"],
-            "passed": order_ok and bool(final_text.strip()),
+            **validation,
             "tool_calls": tool_calls,
             "tool_outputs": tool_outputs,
             "agent_reply": final_text,
         })
-
     return e2e_results
 
 
@@ -347,7 +381,7 @@ if __name__ == "__main__":
         print(f"[{'PASS' if r['passed'] else 'FAIL'}] {r['spec_id']}: {r['description']}")
 
     all_eval_results = list(t1_results)
-    judge_target = t1_results[-1]
+    judge_target = {"tier1_results": t1_results}
 
     if args.e2e or os.getenv("RUN_AGENT_E2E") == "1":
         print("\n=== Running End-to-End ADK Agent + FastMCP Evaluations ===")
@@ -356,7 +390,7 @@ if __name__ == "__main__":
             tools_str = " -> ".join(c["name"] for c in r["tool_calls"])
             print(f"[{'PASS' if r['passed'] else 'FAIL'}] {r['spec_id']}: {tools_str}")
         all_eval_results.extend(e2e_results)
-        judge_target = e2e_results[-1]
+        judge_target = {"tier1_results": t1_results, "e2e_results": e2e_results}
 
     print("\n=== Running Tier-2 Gemini Flash-Lite LLM-as-a-Judge ===")
     verdict = run_tier2_llm_judge(judge_target)
