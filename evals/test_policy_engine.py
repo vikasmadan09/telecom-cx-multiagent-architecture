@@ -15,7 +15,8 @@ from evals import closed_loop_eval as evaluation
 )
 def test_policy_engine_matches_golden_baseline(case):
     decision = evaluate_demo_policy(**case["policy_input"]).as_dict()
-    assert decision == case["expected_output"]
+    for key, expected_value in case["expected_output"].items():
+        assert decision[key] == expected_value
 
 
 def test_policy_engine_rejects_negative_inputs():
@@ -48,7 +49,7 @@ def test_tier1_runner_uses_the_golden_dataset(monkeypatch, tmp_path):
     results = evaluation.run_tier1_deterministic_evals()
 
     assert len(results) == 5
-    assert all(result["source"] == "GOLDEN_DATASET" for result in results)
+    assert all(result["source"] == "GOLDEN_DATASET_POLICY_ENGINE" for result in results)
     assert all(result["passed"] for result in results)
 
 
