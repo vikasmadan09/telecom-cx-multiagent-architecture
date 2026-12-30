@@ -163,7 +163,11 @@ async def create_noc_escalation_ticket(
         resp = await client.post(f"{BACKEND_URL}/api/v1/noc/tickets", json=payload, headers={"Authorization": DEMO_USER_JWT})
         if resp.status_code >= 400:
             return {"tool_status": "ERROR", "error_type": "NOC_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "ticket_created": False, "human_action_required": True, "message": _extract_error_detail(resp)}
-        result = resp.json()
+        result = _decode_json_object(resp)
+        required_fields = {"ticket_id", "status", "assigned_queue"}
+        missing_fields = required_fields.difference(result)
+        if missing_fields:
+            raise ValueError("NOC response missing required fields: " + ", ".join(sorted(missing_fields)))
         result["tool_status"] = "SUCCESS"
         result["ticket_created"] = True
         return result
