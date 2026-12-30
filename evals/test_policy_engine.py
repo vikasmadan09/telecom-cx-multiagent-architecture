@@ -71,15 +71,20 @@ def test_e2e_validator_checks_actual_decision_and_noc_ticket():
         {
             "name": "diagnose_tower_anomaly",
             "response": {
+                "tool_status": "SUCCESS",
                 "sector_id": "BLR-IND2",
                 "tower_id": "GNB-BLR-208",
-                "status": "CRITICAL_HARDWARE_FAULT",
+                "business_status": "CRITICAL_HARDWARE_FAULT",
+                "root_cause": "Hardware fault",
+                "outage_hours": 28,
             },
         },
         {"name": "evaluate_sla_rebate", "response": {"tool_status": "SUCCESS", "business_decision_completed": True, **case["expected_output"]}},
         {
             "name": "create_noc_escalation_ticket",
             "response": {
+                "tool_status": "SUCCESS",
+                "ticket_created": True,
                 "ticket_id": "NOC-ABCDE",
                 "status": "OPEN",
                 "assigned_queue": "TIER2-RAN-HARDWARE-BLR",
