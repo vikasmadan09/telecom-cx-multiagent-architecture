@@ -118,3 +118,20 @@ def test_noc_ticket_creation_is_persisted_once_per_request(client):
         ).fetchone()
     assert row is not None
     assert row["status"] == "OPEN"
+
+
+def test_backend_health_check_confirms_database_readiness(client):
+    response = client.get("/healthz")
+
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok", "database": "reachable"}
+
+
+def test_backend_health_check_fails_when_database_is_unavailable(client, monkeypatch):
+    def unavailable():
+        raise backend.sqlite3.OperationalError("database unavailable")
+
+    monkeypatch.setattr(backend, "get_db", unavailable)
+    response = client.get("/healthz")
+
+    assert response.status_code == 503
