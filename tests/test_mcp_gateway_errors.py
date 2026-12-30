@@ -46,7 +46,7 @@ def run(coro):
 def test_oss_unavailable_is_not_a_successful_diagnosis(monkeypatch):
     monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(error=httpx.ConnectError("offline")))
     result = run(mcp_server.diagnose_tower_anomaly("BLR-SEC4"))
-    assert result["status"] == "ERROR"
+    assert result["tool_status"] == "ERROR"
     assert result["error_type"] == "TELEMETRY_UNAVAILABLE"
     assert result["human_action_required"] is True
 
@@ -54,14 +54,14 @@ def test_oss_unavailable_is_not_a_successful_diagnosis(monkeypatch):
 def test_oss_http_error_is_explicit(monkeypatch):
     monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(503, {"detail": "down"})))
     result = run(mcp_server.diagnose_tower_anomaly("BLR-SEC4"))
-    assert result["status"] == "ERROR"
+    assert result["tool_status"] == "ERROR"
     assert result["http_status"] == 503
 
 
 def test_bss_unavailable_has_no_business_decision(monkeypatch):
     monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(error=httpx.ConnectError("offline")))
     result = run(mcp_server.evaluate_sla_rebate("SUB-POST-101", "BLR-SEC4"))
-    assert result["status"] == "ERROR"
+    assert result["tool_status"] == "ERROR"
     assert result["business_decision_completed"] is False
     assert result["human_action_required"] is True
 
@@ -69,14 +69,14 @@ def test_bss_unavailable_has_no_business_decision(monkeypatch):
 def test_bss_success_is_explicitly_marked(monkeypatch):
     monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(200, {"decision_status": "NO_REBATE"})))
     result = run(mcp_server.evaluate_sla_rebate("SUB-POST-101", "BLR-SEC4"))
-    assert result["status"] == "SUCCESS"
+    assert result["tool_status"] == "SUCCESS"
     assert result["business_decision_completed"] is True
 
 
 def test_noc_unavailable_does_not_claim_ticket_created(monkeypatch):
     monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(error=httpx.ConnectError("offline")))
     result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
-    assert result["status"] == "ERROR"
+    assert result["tool_status"] == "ERROR"
     assert result["ticket_created"] is False
     assert result["human_action_required"] is True
 
@@ -84,6 +84,8 @@ def test_noc_unavailable_does_not_claim_ticket_created(monkeypatch):
 def test_noc_success_confirms_ticket_created(monkeypatch):
     monkeypatch.setattr(mcp_server, "_get_http_client", lambda: FakeClient(response=FakeResponse(201, {"ticket_id": "NOC-123", "status": "OPEN"})))
     result = run(mcp_server.create_noc_escalation_ticket("BLR-SEC4", "GNB-BLR-041", "P1", "test"))
-    assert result["status"] == "SUCCESS"
+    assert result["tool_status"] == "SUCCESS"
     assert result["ticket_created"] is True
     assert result["ticket_id"] == "NOC-123"
+    assert result["status"] == "OPEN"
+    assert result["tool_status"] == "SUCCESS"
