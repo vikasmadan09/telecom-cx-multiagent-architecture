@@ -158,7 +158,8 @@
         "plan_type": "POSTPAID_FIBER",
         "monthly_rental_inr": 1500,
         "outage_hours": 28,
-        "tower_status": "SIGNIFICANT_OUTAGE"
+        "tower_status": "SIGNIFICANT_OUTAGE",
+        "disputed_amount_inr": 5000
       },
       "expected_output": {
         "decision_status": "ESCALATED_B2B_MSA_HANDOFF",
