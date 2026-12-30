@@ -70,7 +70,7 @@ async def diagnose_tower_anomaly(sector_id: str) -> dict:
         "tool_status": "SUCCESS",
         "sector_id": raw_data["sector_id"],
         "tower_id": raw_data["tower_id"],
-        "status": raw_data["status"],
+        "business_status": raw_data["status"],
         "latency_ms": raw_data["latency_ms"],
         "uplink_packet_drop_pct": raw_data["uplink_packet_drop_pct"],
         "prb_utilization_pct": raw_data["prb_utilization_pct"],
