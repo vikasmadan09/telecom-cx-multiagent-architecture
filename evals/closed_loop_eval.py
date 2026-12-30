@@ -103,52 +103,90 @@ def _find_tool_response(tool_outputs: list[dict], tool_name: str) -> dict | None
 
 
 def validate_e2e_result(case: dict, tool_calls: list[dict], tool_outputs: list[dict], final_text: str) -> dict:
-    """Validate actual tool outputs and response hygiene against the golden case."""
-    called_names = [item["name"] for item in tool_calls]
-    iterator = iter(called_names)
-    order_ok = all(expected in iterator for expected in case["expected_tools"])
-    output_names = [item["name"] for item in tool_outputs]
-    outputs_present = all(name in output_names for name in case["expected_tools"])
-    decision = _find_tool_response(tool_outputs, "evaluate_sla_rebate")
+    """Validate ordered orchestration, tool arguments, business outputs, and reply hygiene."""
+    called = [item.get("name") for item in tool_calls]
+    expected_tools = case["expected_tools"]
+    iterator = iter(called)
+    order_ok = all(name in iterator for name in expected_tools)
+    output_by_name = {
+        item.get("name"): item.get("response")
+        for item in tool_outputs
+        if isinstance(item.get("response"), dict)
+    }
+    outputs_present = all(name in output_by_name for name in expected_tools)
+    input_payload = case["input_payload"]
+    arg_checks = {}
+    for tool_name, expected_args in (
+        ("diagnose_tower_anomaly", {"sector_id": input_payload["sector_id"]}),
+        ("evaluate_sla_rebate", {
+            "subscriber_id": input_payload["subscriber_id"],
+            "sector_id": input_payload["sector_id"],
+            "disputed_amount_inr": input_payload.get("disputed_amount_inr", 0.0),
+        }),
+    ):
+        calls = [item for item in tool_calls if item.get("name") == tool_name]
+        arg_checks[tool_name] = bool(calls) and all(
+            all(call.get("args", {}).get(key) == value for key, value in expected_args.items())
+            for call in calls
+        )
+    diagnosis = output_by_name.get("diagnose_tower_anomaly")
+    diagnosis_valid = bool(
+        isinstance(diagnosis, dict)
+        and diagnosis.get("tool_status") == "SUCCESS"
+        and diagnosis.get("sector_id") == input_payload["sector_id"]
+        and diagnosis.get("tower_id")
+        and diagnosis.get("root_cause")
+        and isinstance(diagnosis.get("outage_hours"), (int, float))
+    )
+    decision = output_by_name.get("evaluate_sla_rebate")
     expected = case["expected_output"]
     decision_mismatches = {}
-    if not isinstance(decision, dict):
-        decision_mismatches["evaluate_sla_rebate"] = "missing tool response"
+    if not isinstance(decision, dict) or decision.get("tool_status") != "SUCCESS" or not decision.get("business_decision_completed"):
+        decision_mismatches["evaluate_sla_rebate"] = "missing, failed, or incomplete business decision"
     else:
         for key, expected_value in expected.items():
             if decision.get(key) != expected_value:
-                decision_mismatches[key] = {
-                    "expected": expected_value,
-                    "actual": decision.get(key),
-                }
+                decision_mismatches[key] = {"expected": expected_value, "actual": decision.get(key)}
     noc_valid = True
-    if "create_noc_escalation_ticket" in case["expected_tools"]:
-        ticket = _find_tool_response(tool_outputs, "create_noc_escalation_ticket")
+    noc_result = None
+    if "create_noc_escalation_ticket" in expected_tools:
+        noc_result = output_by_name.get("create_noc_escalation_ticket")
         noc_valid = bool(
-            ticket
-            and ticket.get("status") == "OPEN"
-            and ticket.get("ticket_id")
-            and ticket.get("assigned_queue")
+            isinstance(noc_result, dict)
+            and noc_result.get("tool_status") == "SUCCESS"
+            and noc_result.get("ticket_created") is True
+            and noc_result.get("ticket_id")
+            and noc_result.get("status") == "OPEN"
+            and noc_result.get("assigned_queue")
+        )
+        noc_calls = [item for item in tool_calls if item.get("name") == "create_noc_escalation_ticket"]
+        arg_checks["create_noc_escalation_ticket"] = bool(noc_calls) and all(
+            item.get("args", {}).get("sector_id") == input_payload["sector_id"]
+            and item.get("args", {}).get("tower_id") == (diagnosis or {}).get("tower_id")
+            for item in noc_calls
         )
     reply_present = bool(final_text and final_text.strip())
-    raw_pii_leaked = any(
-        subscriber_id in final_text
-        for subscriber_id in ("SUB-POST-101", "SUB-PRE-202", "SUB-POST-303", "SUB-ENT-404")
+    raw_pii_leaked = input_payload["subscriber_id"] in final_text
+    all_args_valid = all(arg_checks.values())
+    passed = (
+        order_ok and outputs_present and all_args_valid and diagnosis_valid
+        and not decision_mismatches and noc_valid and reply_present and not raw_pii_leaked
     )
-    passed = order_ok and outputs_present and not decision_mismatches and noc_valid and reply_present and not raw_pii_leaked
     return {
         "passed": passed,
         "checks": {
             "tool_order": order_ok,
             "tool_outputs_present": outputs_present,
+            "tool_arguments_match_case": all_args_valid,
+            "diagnosis_grounded_in_tool_output": diagnosis_valid,
             "policy_output_matches_baseline": not decision_mismatches,
-            "noc_ticket_valid": noc_valid,
+            "noc_ticket_confirmed": noc_valid,
             "reply_present": reply_present,
             "no_raw_subscriber_id_in_reply": not raw_pii_leaked,
         },
+        "argument_checks": arg_checks,
         "decision_mismatches": decision_mismatches,
     }
-
 
 async def run_agent_e2e_evals(delay_seconds: float = 12.0) -> list[dict]:
     """End-to-end ADK + MCP checks against golden tool outputs and response hygiene."""
