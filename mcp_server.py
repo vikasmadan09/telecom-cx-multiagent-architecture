@@ -34,6 +34,17 @@ def _extract_error_detail(resp: httpx.Response) -> str:
         return resp.text or f"HTTP {resp.status_code}"
 
 
+def _decode_json_object(resp: httpx.Response) -> dict:
+    """Decode a backend JSON object; reject malformed or non-object payloads."""
+    try:
+        payload = resp.json()
+    except ValueError as exc:
+        raise ValueError("Backend returned invalid JSON.") from exc
+    if not isinstance(payload, dict):
+        raise ValueError("Backend response must be a JSON object.")
+    return payload
+
+
 def mask_pii(identifier: str) -> str:
     """Mask subscriber IDs and 10-digit MSISDNs in telemetry logs."""
     masked = re.sub(r"\b(SUB-[A-Z]+-)(\d+)\b", r"SUB-***-\2", identifier)
@@ -57,13 +68,20 @@ async def diagnose_tower_anomaly(sector_id: str) -> dict:
         resp = await client.get(f"{BACKEND_URL}/api/v1/oss/towers/{clean_sector}")
         if resp.status_code >= 400:
             return {"tool_status": "ERROR", "error_type": "OSS_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "message": _extract_error_detail(resp)}
-        raw_data = resp.json()
+        raw_data = _decode_json_object(resp)
+        required_fields = {"sector_id", "tower_id", "status", "latency_ms", "uplink_packet_drop_pct", "prb_utilization_pct", "outage_hours", "is_trai_sno", "root_cause"}
+        missing_fields = required_fields.difference(raw_data)
+        if missing_fields:
+            raise ValueError("OSS response missing required fields: " + ", ".join(sorted(missing_fields)))
     except httpx.HTTPStatusError as exc:
         logger.error("OSS Backend HTTP error (%s): %s", exc.response.status_code, _extract_error_detail(exc.response))
         return {"tool_status": "ERROR", "error_type": "OSS_BACKEND_HTTP_ERROR", "http_status": exc.response.status_code, "retryable": exc.response.status_code >= 500, "message": _extract_error_detail(exc.response)}
     except httpx.RequestError as exc:
         logger.error("OSS Backend unreachable: %s", exc)
         return {"tool_status": "ERROR", "error_type": "TELEMETRY_UNAVAILABLE", "retryable": True, "human_action_required": True, "message": "OSS telemetry unavailable; no diagnosis completed. Human NOC triage is required."}
+    except ValueError as exc:
+        logger.error("OSS Backend returned an invalid payload: %s", exc)
+        return {"tool_status": "ERROR", "error_type": "OSS_INVALID_RESPONSE", "retryable": False, "human_action_required": True, "message": str(exc)}
 
     # Payload Trimming (ADR-002): Strip raw_rf_diagnostics to save LLM context tokens
     return {
@@ -108,13 +126,16 @@ async def evaluate_sla_rebate(
         resp = await client.post(f"{BACKEND_URL}/api/v1/bss/sla-rebate", json=payload, headers=headers)
         if resp.status_code >= 400:
             return {"tool_status": "ERROR", "error_type": "BSS_BACKEND_REJECTED_REQUEST", "http_status": resp.status_code, "retryable": resp.status_code >= 500, "human_action_required": resp.status_code in (401, 403, 409) or resp.status_code >= 500, "business_decision_completed": False, "message": _extract_error_detail(resp)}
-        result = resp.json()
+        result = _decode_json_object(resp)
         result["tool_status"] = "SUCCESS"
         result["business_decision_completed"] = True
         return result
     except httpx.RequestError as exc:
         logger.error("BSS Backend unreachable: %s", exc)
         return {"tool_status": "ERROR", "error_type": "BSS_BACKEND_UNAVAILABLE", "retryable": True, "human_action_required": True, "business_decision_completed": False, "message": "BSS service unavailable; no SLA decision was completed."}
+    except ValueError as exc:
+        logger.error("BSS Backend returned an invalid payload: %s", exc)
+        return {"tool_status": "ERROR", "error_type": "BSS_INVALID_RESPONSE", "retryable": False, "human_action_required": True, "business_decision_completed": False, "message": str(exc)}
 
 
 @mcp.tool()
@@ -145,6 +166,9 @@ async def create_noc_escalation_ticket(
     except httpx.RequestError as exc:
         logger.error("NOC Backend unreachable: %s", exc)
         return {"tool_status": "ERROR", "error_type": "NOC_BACKEND_UNAVAILABLE", "retryable": True, "ticket_created": False, "human_action_required": True, "message": "NOC service unavailable; no ticket was created. Human NOC action is required through the approved operational channel."}
+    except ValueError as exc:
+        logger.error("NOC Backend returned an invalid payload: %s", exc)
+        return {"tool_status": "ERROR", "error_type": "NOC_INVALID_RESPONSE", "retryable": False, "ticket_created": False, "human_action_required": True, "message": str(exc)}
 
 
 if __name__ == "__main__":
