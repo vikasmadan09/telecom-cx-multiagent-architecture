@@ -231,7 +231,7 @@ def test_e2e_validator_rejects_unconfirmed_noc_ticket():
     outputs[2]["response"]["ticket_created"] = False
     result = evaluation.validate_e2e_result(case, calls, outputs, "Request escalated.")
     assert result["passed"] is False
-    assert result["checks"]["noc_ticket_confirmed"] is False
+    assert result["checks"]["noc_ticket_confirmed_or_not_invoked"] is False
 
 
 def test_e2e_validator_rejects_failed_business_decision():
